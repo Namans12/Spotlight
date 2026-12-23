@@ -31,6 +31,10 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run OTT Radar (DB write only, no notifications)
+        id: digest
+        # A TMDB outage fails this step. The steps below do not depend on it,
+        # so they still run; the last step then marks the job as failed.
+        continue-on-error: true
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -175,3 +179,9 @@ jobs:
             # prerendered pages until the next successful deploy.
             echo "::warning::Deploy hook returned HTTP $code — new pages will not be prerendered until the next deploy."
           fi
+
+      - name: Fail the run if the digest was not refreshed
+        if: ${{ !cancelled() && steps.digest.outcome == 'failure' }}
+        run: |
+          echo "::error::The release digest was not refreshed. See the 'Run OTT Radar' step."
+          exit 1
