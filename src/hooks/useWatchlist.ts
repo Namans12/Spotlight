@@ -10,9 +10,13 @@ import { opinionKey } from '@/lib/taste';
 import { useAuth } from '@/hooks/useAuth';
 
 const QUERY_KEY = ['watchlist'];
-/** Named so the progress mutation can ask how many of its own kind are still
- *  in flight — see the onSettled guard below. */
-const PROGRESS_MUTATION_KEY = ['watchlist', 'progress'];
+/**
+ * The three optimistic writes share a key, so any of them can ask whether
+ * another is still in flight (see `refresh` below), and each has its own
+ * `scope`, so writes of one kind reach the server in the order they were made.
+ * Without the scope, two quick taps could be saved in reverse.
+ */
+const OPTIMISTIC_KEY = ['watchlist', 'optimistic'];
 
 function toWatchlistItem(dto: WatchlistItemDTO): WatchlistItem {
   return {
@@ -84,7 +88,9 @@ export function useWatchlist() {
     enabled: isAuthenticated, // avoid firing a doomed-to-401 request on public pages
   });
 
-  const state = query.data ?? EMPTY_STATE;
+  // Gated on the session as well: a signed-out reader has no list, whatever
+  // the cache still holds.
+  const state = (isAuthenticated && query.data) || EMPTY_STATE;
 
   // The mutations report their failures, but a failing *read* fell back to
   // EMPTY_STATE and looked exactly like "you haven't saved anything yet" —
@@ -97,8 +103,31 @@ export function useWatchlist() {
     });
   }, [query.isError, query.error]);
 
-  function invalidate() {
-    return queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+  /**
+   * Refetches, unless an optimistic write is still on its way.
+   *
+   * Watching four episodes is four taps in a row. Refetching after each one
+   * meant the answer to tap 1 could land after tap 3 had already been applied
+   * on screen — the server's honest answer at that moment, and two episodes
+   * stale by the time it arrived. So whichever write finishes last refetches
+   * for all of them. `pending` is 1 when called from an optimistic write's own
+   * onSettled, because that write still counts as in flight while it runs.
+   */
+  function refresh(pending = 0) {
+    if (queryClient.isMutating({ mutationKey: OPTIMISTIC_KEY }) > pending) return;
+    // Not returned: a save is done when the server says so, not when the
+    // refreshed list has arrived as well.
+    void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+  }
+  const invalidate = () => refresh();
+
+  /** Puts the cache back after a failed optimistic write. Skipped while a
+   *  later one is pending, since that would erase it too; the refetch that
+   *  follows the last write sorts both out. */
+  function rollback(previous: WatchlistState | undefined) {
+    if (!previous || !queryClient.getQueryData(QUERY_KEY)) return;
+    if (queryClient.isMutating({ mutationKey: OPTIMISTIC_KEY }) > 1) return;
+    queryClient.setQueryData(QUERY_KEY, previous);
   }
 
   // Every mutation used to fail silently — no onError anywhere — so a broken
@@ -133,7 +162,8 @@ export function useWatchlist() {
   });
 
   const progressMutation = useMutation({
-    mutationKey: PROGRESS_MUTATION_KEY,
+    mutationKey: OPTIMISTIC_KEY,
+    scope: { id: 'watchlist-progress' },
     mutationFn: (vars: { tmdbId: number; season: number | null; episode?: number }) =>
       api.setTitleProgress(vars.tmdbId, vars.season, vars.episode),
     // Optimistic, unlike the other writes here. Ticking off an episode is the
@@ -153,21 +183,15 @@ export function useWatchlist() {
       return { previous };
     },
     onError: (err, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(QUERY_KEY, context.previous);
+      rollback(context?.previous);
       onError('save your place')(err);
     },
-    // Only the LAST tap refetches. Watching four episodes is four taps in a
-    // row, and invalidating after each one meant a refetch fired for tap 1
-    // could land after tap 3 had already been applied optimistically — the
-    // server's honest answer at that moment, and two episodes stale by the
-    // time it arrived. The counter still includes this mutation while
-    // onSettled runs, so 1 means "no others are pending".
-    onSettled: () => {
-      if (queryClient.isMutating({ mutationKey: PROGRESS_MUTATION_KEY }) === 1) invalidate();
-    },
+    onSettled: () => refresh(1),
   });
 
   const opinionMutation = useMutation({
+    mutationKey: OPTIMISTIC_KEY,
+    scope: { id: 'watchlist-opinion' },
     mutationFn: (vars: { tmdbId: number; mediaType: string; liked: boolean | null }) =>
       api.setTitleOpinion(vars.tmdbId, vars.mediaType, vars.liked),
     // Optimistic: a thumb is a one-tap judgement and a control that waits for
@@ -186,10 +210,10 @@ export function useWatchlist() {
       return { previous };
     },
     onError: (err, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(QUERY_KEY, context.previous);
+      rollback(context?.previous);
       onError('save that')(err);
     },
-    onSettled: invalidate,
+    onSettled: () => refresh(1),
   });
 
   const removeMutation = useMutation({
@@ -199,6 +223,8 @@ export function useWatchlist() {
   });
 
   const reorderMutation = useMutation({
+    mutationKey: OPTIMISTIC_KEY,
+    scope: { id: 'watchlist-reorder' },
     mutationFn: (vars: { bucket: 'watchlist' | 'watchLater'; orderedIds: number[]; items: WatchlistItem[] }) =>
       api.reorderBucket(vars.bucket, null, vars.orderedIds),
     // Drag-and-drop needs the new order to land the instant you drop the
@@ -215,13 +241,13 @@ export function useWatchlist() {
       return { previous };
     },
     onError: (err, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(QUERY_KEY, context.previous);
+      rollback(context?.previous);
       onError('save the new order')(err);
     },
     // Reconcile with the server either way: confirms the optimistic write on
     // success, and re-syncs past the rollback on error in case something else
     // changed the list in the meantime.
-    onSettled: invalidate,
+    onSettled: () => refresh(1),
   });
 
   const createListMutation = useMutation({
@@ -236,21 +262,22 @@ export function useWatchlist() {
     onError: onError('delete that list'),
   });
 
-  const addToWatchlist = (movie: Movie) => {
-    if (!requireLogin()) return;
-    addMutation.mutate({ movie, bucket: 'watchlist' });
-  };
+  /** Did it work? The failure itself is already on screen as a toast, so a
+   *  button only needs the answer, never a rejection to handle. */
+  const succeeded = (write: Promise<unknown>) => write.then(() => true, () => false);
+
+  const addTo = async (movie: Movie, bucket: 'watchlist' | 'watchLater') =>
+    requireLogin() && succeeded(addMutation.mutateAsync({ movie, bucket }));
+
+  const addToWatchlist = (movie: Movie) => addTo(movie, 'watchlist');
   const addToWatchlistAsync = async (movie: Movie) => {
     if (!requireLogin()) return false;
     await addMutation.mutateAsync({ movie, bucket: 'watchlist' });
     return true;
   };
-  const addToWatchLater = (movie: Movie) => {
-    if (!requireLogin()) return;
-    addMutation.mutate({ movie, bucket: 'watchLater' });
-  };
+  const addToWatchLater = (movie: Movie) => addTo(movie, 'watchLater');
 
-  const markWatched = (dbId: number) => moveMutation.mutate({ dbId, bucket: 'watched' });
+  const markWatched = (dbId: number) => succeeded(moveMutation.mutateAsync({ dbId, bucket: 'watched' }));
 
   /**
    * "I've seen this" / "no I haven't", from anywhere.
@@ -329,7 +356,7 @@ export function useWatchlist() {
 
   const removeFromList = (dbId: number) => removeMutation.mutate(dbId);
 
-  const moveToWatchlist = (dbId: number) => moveMutation.mutate({ dbId, bucket: 'watchlist' });
+  const moveToWatchlist = (dbId: number) => succeeded(moveMutation.mutateAsync({ dbId, bucket: 'watchlist' }));
 
   const reorderWatchlist = (oldIndex: number, newIndex: number) => {
     const items = [...state.watchlist];
@@ -360,6 +387,10 @@ export function useWatchlist() {
   return {
     ...state,
     isLoading: query.isLoading,
+    /** Nothing to show and the last try failed. A failed background refresh
+     *  does not count: the list from before it is still good to look at. */
+    isError: isAuthenticated && query.isError && !query.data,
+    refetch: query.refetch,
     addToWatchlist,
     addToWatchlistAsync,
     addToWatchLater,

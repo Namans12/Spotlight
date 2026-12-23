@@ -36,19 +36,11 @@ interface FetchJsonOptions extends RequestInit {
   timeoutMs?: number;
 }
 
-/**
- * `fetch` + timeout + non-OK-is-an-error + JSON parse.
- *
- * Throwing (rather than returning undefined) matters for React Query: a query
- * function that resolves `undefined` is treated as a hard failure with a
- * useless "data is undefined" message, and still burns the full retry budget.
- */
-export async function fetchJson<T>(url: string, options: FetchJsonOptions = {}): Promise<T> {
+/** `fetch` that gives up after `timeoutMs`, with a named error when it does. */
+export async function fetchWithTimeout(url: string, options: FetchJsonOptions = {}): Promise<Response> {
   const { timeoutMs = DEFAULT_TIMEOUT_MS, ...init } = options;
-
-  let res: Response;
   try {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
     // AbortSignal.timeout rejects with a TimeoutError DOMException; remap it so
     // callers get a stable, named error rather than a DOM abort.
@@ -57,12 +49,49 @@ export async function fetchJson<T>(url: string, options: FetchJsonOptions = {}):
     }
     throw err;
   }
+}
+
+/** For our own write endpoints, whose `{ error }` body is written for people:
+ *  carries that message, and the status so retry policy still works. */
+export async function errorFromResponse(res: Response, fallback: string): Promise<HttpError> {
+  const body = await res.json().catch(() => ({}));
+  return new HttpError(res.status, body?.error || fallback);
+}
+
+/**
+ * `fetch` + timeout + non-OK-is-an-error + JSON parse.
+ *
+ * Throwing (rather than returning undefined) matters for React Query: a query
+ * function that resolves `undefined` is treated as a hard failure with a
+ * useless "data is undefined" message, and still burns the full retry budget.
+ */
+export async function fetchJson<T>(url: string, options: FetchJsonOptions = {}): Promise<T> {
+  const res = await fetchWithTimeout(url, options);
 
   if (!res.ok) {
     throw new HttpError(res.status, `Request to ${url} failed: ${res.status}`);
   }
 
   return res.json() as Promise<T>;
+}
+
+/** What our batch endpoints answer in one request; the rest is ignored. */
+const BATCH_LIMIT = 100;
+
+/**
+ * Reads a `{ key: value }` batch endpoint for any number of keys.
+ *
+ * Fails if any part fails. A result with silent gaps would be cached as the
+ * full answer, and "no rating" would then outlast the hiccup that caused it.
+ */
+export async function fetchBatch<T>(keys: string[], urlFor: (ids: string) => string): Promise<Record<string, T>> {
+  const unique = [...new Set(keys)];
+  const combined: Record<string, T> = {};
+  for (let offset = 0; offset < unique.length; offset += BATCH_LIMIT) {
+    const ids = encodeURIComponent(unique.slice(offset, offset + BATCH_LIMIT).join(','));
+    Object.assign(combined, await fetchJson<Record<string, T>>(urlFor(ids)));
+  }
+  return combined;
 }
 
 /**

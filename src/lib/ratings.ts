@@ -1,3 +1,5 @@
+import { fetchBatch, fetchJson } from '@/lib/http';
+
 export interface TitleRating {
   tmdbId: number;
   mediaType: 'movie' | 'tv';
@@ -41,9 +43,7 @@ export function metacriticBand(score: number): 'good' | 'mixed' | 'poor' {
 /** Single title — the only path allowed to spend an OMDb call, and only on a
  * genuine cache miss. Used by title detail pages. */
 export async function fetchRating(mediaType: string, tmdbId: number): Promise<TitleRating | null> {
-  const res = await fetch(`/api/ratings?type=${mediaType}&id=${tmdbId}`);
-  if (!res.ok) return null;
-  return res.json();
+  return fetchJson<TitleRating | null>(`/api/ratings?type=${mediaType}&id=${tmdbId}`);
 }
 
 /** Cache-only batch read for grids — never triggers an OMDb call, so a page of
@@ -51,9 +51,8 @@ export async function fetchRating(mediaType: string, tmdbId: number): Promise<Ti
 export async function fetchRatingsBatch(
   keys: { mediaType: string; tmdbId: number }[],
 ): Promise<Record<string, TitleRating | null>> {
-  if (keys.length === 0) return {};
-  const ids = keys.slice(0, 100).map((k) => ratingKey(k.mediaType, k.tmdbId)).join(',');
-  const res = await fetch(`/api/ratings?ids=${encodeURIComponent(ids)}`);
-  if (!res.ok) return {};
-  return res.json();
+  return fetchBatch<TitleRating | null>(
+    keys.map((k) => ratingKey(k.mediaType, k.tmdbId)),
+    (ids) => `/api/ratings?ids=${ids}`,
+  );
 }
