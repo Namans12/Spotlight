@@ -106,7 +106,7 @@ function HeaderBlock({ header, cityName, type, stalled }: { header: BriefHeader 
   const poster = header ? tmdbPoster(header.posterUrl, 96) : undefined;
   const meta = [
     header?.mediaType === 'tv' ? 'TV' : header ? 'Film' : null,
-    header?.releaseDate ? formatReleaseDateFull(header.releaseDate) : null,
+    header?.releaseDate ? formatReleaseDateFull(header.releaseDate) + (header.dateNote ? ` (${header.dateNote})` : '') : null,
     cityName,
     businessTypeLabel(type),
   ].filter(Boolean);

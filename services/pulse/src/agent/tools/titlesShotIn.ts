@@ -1,6 +1,6 @@
 import { cleanText } from "../../campaign.js";
 import { getTitleLocationsBatch } from "../../db/locations.js";
-import { latestPerTitle, visibleReleases } from "../../db/visibleReleases.js";
+import { dateNoteOf, latestPerTitle, visibleReleases } from "../../db/visibleReleases.js";
 import { cityArg, citySchema } from "./args.js";
 import type { AgentTool, AgentToolDeps } from "./types.js";
 
@@ -35,6 +35,7 @@ export function titlesShotInTool(deps: AgentToolDeps): AgentTool {
           mediaType: r.mediaType,
           title: cleanText(r.title, 100),
           releaseDate: r.releaseDate,
+          ...dateNoteOf(r),
           kind: place.kind,
           landmark: place.landmark ? cleanText(place.landmark, 60) : null,
         }));

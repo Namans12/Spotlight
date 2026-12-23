@@ -4,7 +4,7 @@
 
 import type { TitleSummary } from "./brief.js";
 import type { EntityKey } from "./db/entities.js";
-import { latestPerTitle, visibleReleases } from "./db/visibleReleases.js";
+import { dateNoteOf, latestPerTitle, visibleReleases } from "./db/visibleReleases.js";
 
 export type TitleSql = (
   strings: TemplateStringsArray,
@@ -21,7 +21,7 @@ export function createTitleLookup(sql: TitleSql, tmdbDetail: TmdbDetail): (key: 
     const mine = (await visibleReleases(sql)).filter((r) => r.tmdbId === key.tmdbId && r.mediaType === key.mediaType);
     const streaming = mine.filter((r) => r.kind === "streaming");
     const [release] = latestPerTitle(streaming.length > 0 ? streaming : mine);
-    if (release) return { title: release.title, posterUrl: release.posterUrl, releaseDate: release.releaseDate };
+    if (release) return { title: release.title, posterUrl: release.posterUrl, releaseDate: release.releaseDate, ...dateNoteOf(release) };
 
     try {
       const d = await tmdbDetail(key.mediaType, key.tmdbId);

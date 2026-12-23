@@ -1,6 +1,6 @@
 import { cleanText } from "../../campaign.js";
 import type { EvidenceSql } from "../../db/evidence.js";
-import { latestPerTitle, visibleReleases, type VisibleRelease } from "../../db/visibleReleases.js";
+import { dateNoteOf, latestPerTitle, visibleReleases, type VisibleRelease } from "../../db/visibleReleases.js";
 import type { AgentTool, AgentToolDeps } from "./types.js";
 
 const MAX_QUERY = 80;
@@ -8,7 +8,7 @@ const LIMIT = 10;
 /** How many hits the model is shown (the brief tool still searches the wider 10 to pick a media type). */
 const SHOWN = 6;
 
-export interface ReleaseHit { tmdbId: number; mediaType: "movie" | "tv"; title: string; date: string | null; platform: string | null }
+export interface ReleaseHit { tmdbId: number; mediaType: "movie" | "tv"; title: string; date: string | null; dateNote?: string; platform: string | null }
 
 /** Case-insensitive title search over the releases the calendar shows. The
  *  model's text is compared as plain text. One row per title, the exact title
@@ -24,6 +24,7 @@ export async function searchReleases(sql: EvidenceSql, query: string, limit = LI
       mediaType: r.mediaType,
       title: cleanText(r.title, 100),
       date: r.releaseDate,
+      ...dateNoteOf(r),
       platform: r.platform ? cleanText(r.platform, 40) : null,
     }));
 }
@@ -52,7 +53,7 @@ export function searchReleasesTool(deps: AgentToolDeps): AgentTool {
       return {
         summary: `${results.length} release(s) match "${query}".`,
         query,
-        results: results.map((r) => ({ tmdbId: r.tmdbId, mediaType: r.mediaType, title: r.title, date: r.date, platform: r.platform })),
+        results: results.map((r) => ({ tmdbId: r.tmdbId, mediaType: r.mediaType, title: r.title, date: r.date, ...(r.dateNote ? { dateNote: r.dateNote } : {}), platform: r.platform })),
         ...(results.length === 0 ? { note: "No release in Spotlight's data matches that text; it may not be tracked, or may be spelled differently." } : {}),
       };
     },

@@ -107,6 +107,39 @@ describe("listCandidates", () => {
     expect(out.map((c) => c.card.title)).toEqual(["Fake Early"]);
   });
 
+  describe("how well a date is established", () => {
+    const wiki = (id: number, date: string) => ({ tmdb_id: id, media_type: "movie" as const, title: `Fake Listed ${id}`, release_date: date, entry_type: "Movie", platform_or_distributor: "PVR", origin: "wikipedia" });
+    const regional = (id: number, date: string) => ({ tmdb_id: id, media_type: "movie" as const, title: `Fake Confirmed ${id}`, release_date: date, entry_type: "Movie", platform_or_distributor: "PVR", origin: "tmdb_upcoming",
+      evidence: { region: "IN", date_source: "tmdb_regional_theatrical", source_url: `https://www.themoviedb.org/movie/${id}` } });
+
+    it("is carried on the card", async () => {
+      const show = { tmdb_id: 4, media_type: "tv" as const, title: "Fake Show", release_date: "2026-10-25", entry_type: "Show", platform_or_distributor: "HBO", origin: "tmdb_upcoming",
+        evidence: { date_source: "tmdb_global_first_air", source_url: "https://www.themoviedb.org/tv/4" } };
+      const db = newBoardDb({ releases: [rel(1, "2026-10-23")], calendar: [wiki(2, "2026-10-23"), regional(3, "2026-10-23"), show,
+        { ...wiki(5, "2026-10-23"), origin: "csv_seed" }] }); // the Calendar page shows a curated row without a caveat too
+      const out = await listCandidates(boardSql(db), delhi, TODAY);
+      expect(Object.fromEntries(out.map((c) => [c.card.tmdbId, c.card.dateNote ?? null]))).toEqual({
+        1: null, 2: "Date to be confirmed", 3: null, 4: "Global premiere date", 5: null,
+      });
+    });
+
+    it("decides which row stands for a title: a confirmed date beats an earlier unconfirmed one", async () => {
+      const db = newBoardDb({ calendar: [wiki(6, "2026-10-22"), regional(6, "2026-10-30")] });
+      const out = await listCandidates(boardSql(db), delhi, TODAY);
+      expect(out.map((c) => [c.card.releaseDate, c.card.dateNote])).toEqual([["2026-10-30", undefined]]);
+    });
+
+    it("fills the reserved cinema slots with confirmed films first, then listed films whose type is not established", async () => {
+      const db = newBoardDb({
+        releases: Array.from({ length: 12 }, (_, i) => rel(i + 1, "2026-10-23", 100 - i)),
+        calendar: [...[21, 22, 23, 24].map((id) => wiki(id, "2026-10-22")), ...[31, 32, 33].map((id) => regional(id, "2026-10-30"))],
+      });
+      const out = await listCandidates(boardSql(db), delhi, TODAY);
+      expect(out).toHaveLength(10);
+      expect(out.map((c) => c.card.tmdbId).filter((id) => id > 20)).toEqual([31, 32, 33, 21, 22, 23]);
+    });
+  });
+
   it("caps a single movie slate at ten while preserving theatrical slots", async () => {
     const releases = Array.from({ length: 22 }, (_, i) => rel(100 + i, "2026-10-25", i + 1)); // popularity 1..22
     const db = newBoardDb({

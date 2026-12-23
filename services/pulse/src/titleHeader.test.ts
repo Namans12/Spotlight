@@ -22,6 +22,8 @@ describe("createTitleLookup", () => {
     const entry = { tmdb_id: 7, media_type: "movie" as const, title: "Cal", entry_type: "Movie" };
     const cal = fakeSql({ calendar: [{ ...entry, release_date: "2026-11-06" }, { ...entry, release_date: "2026-10-06" }] });
     expect(await createTitleLookup(cal, tmdb)(key)).toEqual({ title: "Cal", posterUrl: null, releaseDate: "2026-11-06" });
+    const listed = fakeSql({ calendar: [{ ...entry, release_date: "2026-11-06", origin: "wikipedia" }] });
+    expect(await createTitleLookup(listed, tmdb)(key)).toMatchObject({ releaseDate: "2026-11-06", dateNote: "Date to be confirmed" });
     expect(tmdb).not.toHaveBeenCalled();
 
     // A row the calendar leaves out must not supply a date (or a wrong title) here either.

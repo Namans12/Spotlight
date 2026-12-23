@@ -195,6 +195,13 @@ describe('Pulse brief: streaming', () => {
     expect(screen.getByText(/Qloo-recommended venues in Delhi for Saffron Nights/)).toBeInTheDocument();
   });
 
+  it('says in the header when the release date is not confirmed', async () => {
+    const s = controlledStream();
+    renderBrief();
+    await s.emit(header$(header({ dateNote: 'Date to be confirmed' })));
+    expect(screen.getByText(/24 Oct 2026 \(Date to be confirmed\)/)).toBeInTheDocument();
+  });
+
   it('shows address, price marks (₹ in India) and tags when the data has them', async () => {
     const s = controlledStream();
     renderBrief();

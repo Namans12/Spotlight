@@ -32,6 +32,7 @@ function Meta({ card }: { card: BoardCardData }) {
     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-none text-muted-foreground">
       <span className="text-[10px] font-semibold uppercase">{card.mediaType === 'tv' ? 'TV' : 'Film'}</span>
       <time dateTime={card.releaseDate}>{formatReleaseDate(card.releaseDate)}</time>
+      {card.dateNote && <span>{card.dateNote}</span>}
       {card.platform && <span className="font-medium text-accent">{card.platform}</span>}
     </div>
   );

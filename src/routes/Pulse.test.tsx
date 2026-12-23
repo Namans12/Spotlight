@@ -114,6 +114,17 @@ describe('Pulse board: states', () => {
     expect(screen.queryByRole('meter')).not.toBeInTheDocument();
   });
 
+  it('says when a release date is not confirmed, on ranked cards and in the strip', async () => {
+    vi.mocked(fetchBoard).mockResolvedValue(board({
+      ranked: [card({ tmdbId: 1, title: 'Sure' }), card({ tmdbId: 2, title: 'Listed', dateNote: 'Date to be confirmed' })],
+      unresolved: [card({ tmdbId: 3, title: 'Abroad', score: null, why: null, dateNote: 'Global premiere date' })],
+    }));
+    renderPulse();
+    expect(await screen.findByRole('link', { name: /Listed/ })).toHaveTextContent('Date to be confirmed');
+    expect(screen.getByRole('link', { name: /Sure/ })).not.toHaveTextContent('Date to be confirmed');
+    expect(screen.getByText('Abroad').closest('a')).toHaveTextContent('Global premiere date');
+  });
+
   it('links a card to its brief with the business type in the query', async () => {
     vi.mocked(fetchBoard).mockResolvedValue(board({ ranked: [card({ tmdbId: 603, mediaType: 'tv', title: 'Linked' })] }));
     renderPulse();

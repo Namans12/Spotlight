@@ -57,6 +57,12 @@ describe("streamBrief", () => {
     });
   });
 
+  it("passes on how well the release date is established", async () => {
+    const header = async () => ({ title: "T", posterUrl: null, releaseDate: "2026-11-01", dateNote: "Date to be confirmed" });
+    const h = headerOf(await collect(streamBrief(fixtureDeps({ header }), { city: delhi, businessType: "cafe", key: key(5) })));
+    expect(h).toMatchObject({ releaseDate: "2026-11-01", dateNote: "Date to be confirmed" });
+  });
+
   it("still streams when the title lookup finds nothing or throws", async () => {
     for (const header of [async () => null, async () => { throw new Error("tmdb down"); }]) {
       const draftCampaign = vi.fn();

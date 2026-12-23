@@ -11,6 +11,7 @@ import { getCachedEntities, type CachedEntity } from "./db/entities.js";
 import type { EvidenceSql } from "./db/evidence.js";
 import { getNeighbourhoods, getTitleLocationsBatch, type TitleLocation } from "./db/locations.js";
 import { getPopularity } from "./db/titles.js";
+import { dateNoteOf } from "./db/visibleReleases.js";
 import { peekEvidence } from "./evidence.js";
 import { labelCell } from "./geo.js";
 import { notFoundIsStale, type TitleKey } from "./resolve.js";
@@ -66,7 +67,9 @@ export async function listCandidates(sql: BoardSql, city: City, today: Date): Pr
   const monthRows = await Promise.all(months.map((m) => getCalendarMonth(sql as unknown as postgres.Sql, m)));
 
   // Streaming (release_items-derived) rows win over a theatrical or network
-  // row for the same title; otherwise the earliest date stands.
+  // row for the same title, then a confirmed date over an unconfirmed one;
+  // otherwise the earliest date stands.
+  const standing = (row: (typeof monthRows)[number][number]) => (row.kind === "streaming" ? 2 : dateNoteOf(row).dateNote ? 0 : 1);
   const best = new Map<string, (typeof monthRows)[number][number]>();
   for (const row of monthRows.flat()) {
     if (row.tmdbId === null || row.mediaType === null) continue;
@@ -74,8 +77,8 @@ export async function listCandidates(sql: BoardSql, city: City, today: Date): Pr
     const k = keyOf(row.mediaType, row.tmdbId);
     const held = best.get(k);
     const better = !held
-      || (row.kind === "streaming" && held.kind !== "streaming")
-      || (row.kind === held.kind && row.releaseDate < held.releaseDate);
+      || standing(row) > standing(held)
+      || (standing(row) === standing(held) && row.releaseDate < held.releaseDate);
     if (better) best.set(k, row);
   }
   if (best.size === 0) return [];
@@ -86,11 +89,12 @@ export async function listCandidates(sql: BoardSql, city: City, today: Date): Pr
     .map((row) => ({ row, popularity: popularity.get(keyOf(row.mediaType!, row.tmdbId!)) ?? 0 }))
     .sort((a, b) => b.popularity - a.popularity || a.row.releaseDate.localeCompare(b.row.releaseDate) || a.row.tmdbId! - b.row.tmdbId!);
   // Qloo's public rank tool accepts at most ten options of a single type.
-  // Reserve up to six film slots for theatrical releases, then fill the
+  // Reserve up to six film slots for theatrical releases, then for listed films
+  // whose release type is not established (most are cinema releases), and fill the
   // remainder by popularity. Never split a type across incomparable queries.
   const films = ordered.filter(x => x.row.mediaType === "movie");
-  const theatre = films.filter(x => x.row.kind === "theatrical")
-    .sort((a, b) => a.row.releaseDate.localeCompare(b.row.releaseDate) || a.row.tmdbId! - b.row.tmdbId!).slice(0, THEATRICAL_SLOTS);
+  const theatre = films.filter(x => x.row.kind === "theatrical" || x.row.kind === "unknown")
+    .sort((a, b) => Number(a.row.kind === "unknown") - Number(b.row.kind === "unknown") || a.row.releaseDate.localeCompare(b.row.releaseDate) || a.row.tmdbId! - b.row.tmdbId!).slice(0, THEATRICAL_SLOTS);
   const chosen = new Set(theatre.map(x => x.row.tmdbId));
   const top = [...films.filter(x => !chosen.has(x.row.tmdbId)).slice(0, MAX_RANK_OPTIONS - theatre.length), ...theatre,
     ...ordered.filter(x => x.row.mediaType === "tv").slice(0, MAX_RANK_OPTIONS)];
@@ -103,6 +107,7 @@ export async function listCandidates(sql: BoardSql, city: City, today: Date): Pr
       title: row.title,
       posterUrl: row.posterUrl,
       releaseDate: row.releaseDate,
+      ...dateNoteOf(row),
       platform: row.platform,
       kind: row.kind,
     },

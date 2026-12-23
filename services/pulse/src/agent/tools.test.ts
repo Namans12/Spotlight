@@ -249,6 +249,21 @@ describe("pulse_board", () => {
     expect(out).not.toHaveProperty("posterUrl");
   });
 
+  it("tells the model when a date is not confirmed, on the board, in a search and in a brief", async () => {
+    const db = newBoardDb({ calendar: [{ tmdb_id: 9, media_type: "movie", title: "Fake Listed", release_date: "2026-10-23", entry_type: "Movie", origin: "wikipedia" }],
+      titleLocations: [{ tmdb_id: 9, media_type: "movie", city_slug: "delhi", kind: "filmed", source: "wikidata", landmark_label: null }] });
+    const sql = boardSql(db);
+    const header = async () => ({ title: "Fake Listed", posterUrl: null, releaseDate: "2026-10-23", dateNote: "Date to be confirmed" });
+    const tools = await buildTools(toolDeps({ sql, header }));
+    const dateNote = "Date to be confirmed";
+    expect(await find(tools, "search_releases").run({ query: "listed" })).toMatchObject({ results: [{ dateNote }] });
+    expect(await find(tools, "titles_shot_in").run({ city: "delhi" })).toMatchObject({ titles: [{ dateNote }] });
+    expect(await find(tools, "release_brief").run({ title_or_tmdb_id: "9", media_type: "movie", city: "delhi", business_type: "cafe" })).toMatchObject({ dateNote });
+    db.entities.push({ tmdb_id: 9, media_type: "movie", qloo_entity_id: "fx", method: "imdb", not_found: false, resolved_at: daysAgo(1) });
+    seedEvidence(db, "fx", "delhi", "heatmap", { status: "ok", data: [{ lat: 28.55, lon: 77.2, geohash: "g", affinity: 0.9, popularity: 0.1 }], provenance: [] }, daysAgo(1));
+    expect(await find(tools, "pulse_board").run({ city: "delhi", business_type: "cafe" })).toMatchObject({ ranked: [{ dateNote }] });
+  });
+
   it("stays well inside the 2,800-character model budget even when every title and reason is as long as it can be", async () => {
     const long = "x".repeat(400);
     // 400-character titles and tag names: the tool cuts them, so the whole result still fits.

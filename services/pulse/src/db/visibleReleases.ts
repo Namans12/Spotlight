@@ -38,6 +38,13 @@ export function forgetVisibleReleases(sql: VisibleSql): void {
   kept.delete(sql);
 }
 
+/** What to say beside a date that is not a confirmed one for India, by the same
+ *  rule as the Calendar page. Spread into whatever carries the date. */
+export function dateNoteOf(entry: CalendarEntryDTO): { dateNote?: string } {
+  if (entry.dateConflict || entry.kind === "unknown") return { dateNote: "Date to be confirmed" };
+  return entry.kind === "global_premiere" ? { dateNote: "Global premiere date" } : {};
+}
+
 /** One entry per title, the one with the latest date. */
 export function latestPerTitle(releases: VisibleRelease[]): VisibleRelease[] {
   const best = new Map<string, VisibleRelease>();

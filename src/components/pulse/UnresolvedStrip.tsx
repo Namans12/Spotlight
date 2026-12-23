@@ -39,7 +39,7 @@ export function UnresolvedStrip({ cards, noSignal = [], hrefFor }: UnresolvedStr
                   </span>
                 </span>
                 <span className="shrink-0 text-[11px] text-muted-foreground">
-                  {[card.platform, formatReleaseDate(card.releaseDate)].filter(Boolean).join(' · ')}
+                  {[card.platform, formatReleaseDate(card.releaseDate), card.dateNote].filter(Boolean).join(' · ')}
                 </span>
               </Link>
             </li>

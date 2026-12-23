@@ -47,6 +47,7 @@ export function pulseBoardTool(deps: AgentToolDeps): AgentTool {
           tmdbId: c.tmdbId,
           mediaType: c.mediaType,
           releaseDate: c.releaseDate,
+          ...(c.dateNote ? { dateNote: c.dateNote } : {}),
           platform: c.platform === null ? null : cleanText(c.platform, 40),
           localRank: c.localRank,
           rankTotal: c.rankTotal,

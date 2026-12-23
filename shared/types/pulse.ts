@@ -17,9 +17,9 @@ export interface CampaignClause { text: string; evidence: string[]; } // [] mean
 export interface CampaignIdea { kind: "special" | "social" | "event"; title: string; timing: string; clauses: CampaignClause[]; }
 export interface Campaign { ideas: CampaignIdea[]; groundedBy: "qloo" | "none"; }
 export type BriefSectionKey = "who" | "where" | "venues" | "themes" | "artists" | "brands" | "hook" | "trend" | "campaign";
-export interface BriefHeader { tmdbId: number; mediaType: "movie" | "tv"; title: string; posterUrl: string | null; releaseDate: string | null; city: string; cityName: string; businessType: BusinessType; qlooEntityId: string | null; }
+export interface BriefHeader { tmdbId: number; mediaType: "movie" | "tv"; title: string; posterUrl: string | null; releaseDate: string | null; /** Why the date is not a confirmed one for India, when it is not. */ dateNote?: string; city: string; cityName: string; businessType: BusinessType; qlooEntityId: string | null; }
 export type BriefEvent = { type: "header"; header: BriefHeader } | { type: "section"; key: BriefSectionKey; section: EvidenceSection<unknown> } | { type: "done" };
-export interface BoardCard { tmdbId: number; mediaType: "movie" | "tv"; title: string; posterUrl: string | null; releaseDate: string; platform: string | null; kind: string; score: number | null; why: string | null; localRank?: number; rankTotal?: number; }
+export interface BoardCard { tmdbId: number; mediaType: "movie" | "tv"; title: string; posterUrl: string | null; releaseDate: string; /** As BriefHeader. */ dateNote?: string; platform: string | null; kind: string; score: number | null; why: string | null; localRank?: number; rankTotal?: number; }
 export interface BoardResponse { city: string; cityName: string; businessType: BusinessType; ranked: BoardCard[]; pending: BoardCard[]; unresolved: BoardCard[]; noSignal?: BoardCard[]; rankingBasis?: "qloo_shortlist" | "release_order"; rankingPending?: boolean; rankingCoverage?: { mediaType: "movie" | "tv"; candidates: number; returned: number; comparable: boolean }[]; }
 export type AgentEvent = { type: "tool"; name: string; args: string } | { type: "tool_result"; name: string; summary: string } | { type: "message"; text: string } | { type: "error"; text: string } | { type: "done" };
 /** One row of GET /title-locations: a launch city a title was filmed or set in. */

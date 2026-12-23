@@ -16,7 +16,7 @@ import { foodThemes } from './qloo/recipes.js';
 import type { Resolution, TitleKey } from "./resolve.js";
 import type { UsageCaller } from "./usage.js";
 
-export interface TitleSummary { title: string; posterUrl: string | null; releaseDate: string | null }
+export interface TitleSummary { title: string; posterUrl: string | null; releaseDate: string | null; dateNote?: string }
 
 export interface CampaignContext {
   sections: Partial<Record<BriefSectionKey, EvidenceSection<unknown>>>;
@@ -154,6 +154,7 @@ export async function* streamBrief(deps: BriefDeps, req: BriefRequest): AsyncGen
     title: summary?.title ?? "Untitled",
     posterUrl: summary?.posterUrl ?? null,
     releaseDate: summary?.releaseDate ?? null,
+    ...(summary?.dateNote ? { dateNote: summary.dateNote } : {}),
     city: city.slug,
     cityName: city.name,
     businessType,

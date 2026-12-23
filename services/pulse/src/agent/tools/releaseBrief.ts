@@ -143,11 +143,12 @@ export function releaseBriefTool(deps: AgentToolDeps): AgentTool {
       };
       let title = "Untitled";
       let releaseDate: string | null = null;
+      let dateNote: string | undefined;
       let hasEntity = false;
       let done = false;
       const sections: Partial<Record<BriefSectionKey, EvidenceSection<unknown>>> = {};
       for await (const ev of streamBrief(briefDeps, { city: city.city, businessType: type.businessType, key: key.key, signal: ctx?.signal })) {
-        if (ev.type === "header") { title = cleanText(ev.header.title, 100); releaseDate = ev.header.releaseDate; hasEntity = ev.header.qlooEntityId !== null; }
+        if (ev.type === "header") { title = cleanText(ev.header.title, 100); releaseDate = ev.header.releaseDate; dateNote = ev.header.dateNote; hasEntity = ev.header.qlooEntityId !== null; }
         else if (ev.type === "section") sections[ev.key] = ev.section;
         else done = true;
       }
@@ -167,6 +168,7 @@ export function releaseBriefTool(deps: AgentToolDeps): AgentTool {
           summary: `Brief for "${cleanText(title, 50)}" in ${city.city.name}: ${Object.keys(ordered).length} sections (${[...counts].map(([k, n]) => `${n} ${k}`).join(", ")}).`,
           title: cleanText(title, 50),
           releaseDate,
+          ...(dateNote ? { dateNote } : {}),
           tmdbId: key.key.tmdbId,
           mediaType: key.key.mediaType,
           city: city.city.slug,
