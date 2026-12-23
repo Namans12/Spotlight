@@ -72,10 +72,18 @@ jobs:
           fi
           # Free hosts can sleep; keep the warm request open until it completes.
           # Only launch cities, never a keep-alive ping to defeat host sleep.
+          # One city's failure still marks the step red, but does not cost the
+          # next city its refresh.
+          failed=0
           for city in delhi mumbai; do
-            report=$(curl -fsS --max-time 600 -X POST \
+            if ! report=$(curl -fsS --max-time 600 -X POST \
               -H "Authorization: Bearer $PULSE_WARM_SECRET" \
-              "${PULSE_URL%/}/warm?wait=1&city=$city")
+              "${PULSE_URL%/}/warm?wait=1&city=$city"); then
+              echo "::warning::Warming $city did not complete"
+              failed=1
+              continue
+            fi
             printf '%s\n' "$report"
-            jq -e '.failed == 0' <<< "$report" >/dev/null
+            jq -e '.failed == 0' <<< "$report" >/dev/null || failed=1
           done
+          exit "$failed"
