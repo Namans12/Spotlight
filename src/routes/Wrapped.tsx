@@ -5,6 +5,8 @@ import { Eye, Sparkles, Clock, Copy, Check, Hourglass } from 'lucide-react';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { useProviders, useRuntimes, useGenres } from '@/hooks/useProviders';
 import { computeWrapped, wrappedSummary, MIN_TITLES_FOR_WRAPPED, type Tally } from '@/lib/wrapped';
+import { LoadError } from '@/components/system/LoadError';
+import { RouteFallback } from '@/components/system/RouteFallback';
 import { formatRuntime } from '@/lib/format';
 import { useDocumentMeta, siteUrl } from '@/hooks/useDocumentMeta';
 import { staticRouteMeta } from '../../shared/seo';
@@ -25,9 +27,10 @@ export default function Wrapped() {
   const wl = useWatchlistContext();
   const [copied, setCopied] = useState(false);
 
+  const inLists = useMemo(() => Object.values(wl.customListItems).flat(), [wl.customListItems]);
   const all = useMemo(
-    () => [...wl.watchlist, ...wl.watchLater, ...wl.watched],
-    [wl.watchlist, wl.watchLater, wl.watched],
+    () => [...wl.watchlist, ...wl.watchLater, ...wl.watched, ...inLists],
+    [wl.watchlist, wl.watchLater, wl.watched, inLists],
   );
 
   // One batch over everything, so the three lookups below share a single
@@ -42,11 +45,12 @@ export default function Wrapped() {
         watchlist: wl.watchlist,
         watchLater: wl.watchLater,
         watched: wl.watched,
+        customLists: inLists,
         runtimeFor,
         genresFor,
         platformsFor,
       }),
-    [wl.watchlist, wl.watchLater, wl.watched, runtimeFor, genresFor, platformsFor],
+    [wl.watchlist, wl.watchLater, wl.watched, inLists, runtimeFor, genresFor, platformsFor],
   );
 
   useDocumentMeta(staticRouteMeta('/wrapped', siteUrl()));
@@ -72,8 +76,12 @@ export default function Wrapped() {
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-foreground">Spotlight {stats.year}</h1>
       </header>
 
-      {stats.sparse ? (
-        <NotEnoughYet saved={all.length} />
+      {wl.isLoading ? (
+        <RouteFallback label="Loading your year" />
+      ) : wl.isError ? (
+        <LoadError message="Could not load your list. Check your connection and try again." onRetry={wl.refetch} />
+      ) : stats.sparse ? (
+        <NotEnoughYet saved={stats.savedThisYear} />
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -162,7 +170,7 @@ function NotEnoughYet({ saved }: { saved: number }) {
       <p className="text-sm text-foreground">
         {saved === 0
           ? 'Nothing here yet.'
-          : `${saved} ${saved === 1 ? 'title' : 'titles'} so far - ${remaining} more and there will be something worth reading.`}
+          : `${saved} ${saved === 1 ? 'title' : 'titles'} so far this year - ${remaining} more and there will be something worth reading.`}
       </p>
       <p className="text-sm text-muted-foreground leading-relaxed">
         This page is built from what you save and what you mark seen. The quickest way to fill it is the{' '}

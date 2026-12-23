@@ -3,6 +3,7 @@ import { ReleaseCard } from '@/components/release/ReleaseCard';
 import { fromMovie } from '@/types/digest';
 import { useSeasons } from '@/hooks/useSeasons';
 import { useProviders } from '@/hooks/useProviders';
+import type { SaveHandler } from '@/components/watchlist/ActionButton';
 import { TasteThumbs } from '@/components/watchlist/TasteThumbs';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { Trophy } from 'lucide-react';
@@ -10,8 +11,8 @@ import { Trophy } from 'lucide-react';
 interface WatchedListProps {
   items: WatchlistItem[];
   onRemove: (dbId: number) => void;
-  onMoveBack: (dbId: number) => void;
-  onAddToWatchLater: (dbId: number) => void;
+  onMoveBack: (dbId: number) => ReturnType<SaveHandler>;
+  onAddToWatchLater: (dbId: number) => ReturnType<SaveHandler>;
   onAddToList?: (dbId: number) => void;
 }
 

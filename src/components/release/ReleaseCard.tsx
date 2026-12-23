@@ -2,16 +2,16 @@ import type { ProviderOffer } from '../../../shared/types/availability';
 import { Link } from "react-router-dom";
 import type { ReleaseItem } from "@/types/digest";
 import { Eye, Clock, Plus, Star, ImageOff, X } from "lucide-react";
-import { ActionButton } from "@/components/watchlist/ActionButton";
+import { ActionButton, type SaveHandler } from "@/components/watchlist/ActionButton";
 import { ReleaseEvidence } from "./ReleaseEvidence";
 import { tmdbPoster } from "@/lib/tmdbImage";
 import { FallbackImage } from "@/components/ui/fallback-image";
 
 interface ReleaseCardProps {
   item: ReleaseItem;
-  onAddToWatchlist?: () => void;
-  onAddToWatchLater?: () => void;
-  onMarkWatched?: () => void;
+  onAddToWatchlist?: SaveHandler;
+  onAddToWatchLater?: SaveHandler;
+  onMarkWatched?: SaveHandler;
   onRemove?: () => void;
   onAddToList?: () => void;
   /** Rendered at the end of the action row. Used by the Watched list for

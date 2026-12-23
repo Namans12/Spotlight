@@ -31,8 +31,11 @@ export const watchlistStub = {
   customLists: [],
   customListItems: {} as Record<number, WatchlistItem[]>,
   isLoading: false,
+  isError: false,
+  refetch: vi.fn(),
 
   addToWatchlist: vi.fn(),
+  addToWatchlistAsync: vi.fn(),
   addToWatchLater: vi.fn(),
   markWatched: vi.fn(),
   toggleWatched: vi.fn(),
@@ -70,6 +73,12 @@ export function resetWatchlistStub() {
   watchlistStub.progressFor.mockReturnValue(null);
   watchlistStub.opinionFor.mockReturnValue(null);
   watchlistStub.opinions = {};
+  watchlistStub.isLoading = false;
+  watchlistStub.isError = false;
+  watchlistStub.watchlist = [];
+  watchlistStub.watchLater = [];
+  watchlistStub.customLists = [];
+  watchlistStub.customListItems = {};
   watchlistStub.watched = [];
   watchlistStub.watchedKeys = new Set<string>();
   watchlistStub.progress = {};

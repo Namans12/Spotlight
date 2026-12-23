@@ -25,7 +25,7 @@ export default function Watchlist() {
         onRemove={wl.removeFromList}
         onAddToWatchLater={(dbId) => {
           const m = wl.watchlist.find((i) => i.dbId === dbId);
-          if (m) wl.addToWatchLater(m);
+          return m ? wl.addToWatchLater(m) : false;
         }}
         onAddToList={(dbId) => {
           const m = wl.watchlist.find((i) => i.dbId === dbId);

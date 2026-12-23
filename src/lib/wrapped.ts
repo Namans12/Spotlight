@@ -29,6 +29,9 @@ export interface WrappedInput {
   watchlist: WatchlistItem[];
   watchLater: WatchlistItem[];
   watched: WatchlistItem[];
+  /** Everything filed in a custom list. A title lives in one place at a time,
+   *  so none of these repeat the three above. */
+  customLists?: WatchlistItem[];
   /** From fetchProvidersBatch — keyed "movie:920". */
   runtimeFor: (mediaType: string, tmdbId: number) => number | undefined;
   genresFor: (mediaType: string, tmdbId: number) => string[] | undefined;
@@ -47,8 +50,8 @@ export interface WrappedStats {
   year: number;
   /** Saved at any point this year, across every bucket. */
   savedThisYear: number;
-  /** Marked seen. Not necessarily saved this year — you can mark a film you
-   *  saw in March, and that still belongs in your year. */
+  /** Marked seen this year. When it was first saved does not matter: marking
+   *  a title resets its date. */
   seenThisYear: number;
   /** Films only, in minutes. See the note above on why series are excluded. */
   minutesFromFilms: number;
@@ -102,9 +105,9 @@ export function computeWrapped(input: WrappedInput): WrappedStats {
   const now = input.now ?? new Date();
   const year = now.getFullYear();
 
-  const all = [...input.watchlist, ...input.watchLater, ...input.watched];
-  const savedThisYear = all.filter((item) => inYear(item.addedAt, year));
-  const seen = input.watched;
+  const waiting = [...input.watchlist, ...input.watchLater, ...(input.customLists ?? [])];
+  const savedThisYear = [...waiting, ...input.watched].filter((item) => inYear(item.addedAt, year));
+  const seen = input.watched.filter((item) => inYear(item.addedAt, year));
 
   const genres = new Map<string, number>();
   const languages = new Map<string, number>();
@@ -150,8 +153,9 @@ export function computeWrapped(input: WrappedInput): WrappedStats {
     }
   }
 
-  const seenKeys = new Set(seen.map((item) => `${item.mediaType}:${item.id}`));
-  const unwatched = [...input.watchlist, ...input.watchLater]
+  // Every year's, not only this one: seen is seen, however long ago.
+  const seenKeys = new Set(input.watched.map((item) => `${item.mediaType}:${item.id}`));
+  const unwatched = waiting
     .filter((item) => !seenKeys.has(`${item.mediaType}:${item.id}`))
     .sort((a, b) => a.addedAt - b.addedAt);
 
@@ -184,7 +188,7 @@ export function computeWrapped(input: WrappedInput): WrappedStats {
     busiestMonth,
     longestFilm,
     oldestUnwatched,
-    sparse: all.length < MIN_TITLES_FOR_WRAPPED,
+    sparse: savedThisYear.length < MIN_TITLES_FOR_WRAPPED,
   };
 }
 

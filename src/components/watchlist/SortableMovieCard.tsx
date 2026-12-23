@@ -5,13 +5,14 @@ import { GripVertical } from 'lucide-react';
 import { ReleaseCard } from '@/components/release/ReleaseCard';
 import { fromMovie } from '@/types/digest';
 import { WatchlistItem } from '@/types/movie';
+import type { SaveHandler } from './ActionButton';
 
 interface SortableMovieCardProps {
   item: WatchlistItem;
   index: number;
-  onMarkWatched: () => void;
+  onMarkWatched: SaveHandler;
   onRemove: () => void;
-  onAddToWatchLater?: () => void;
+  onAddToWatchLater?: SaveHandler;
   onAddToList?: () => void;
   /** TV only, from the seasons cache; null while loading or unknown. */
   seasons?: number | null;
@@ -46,9 +47,11 @@ export function SortableMovieCard({ item, index, onMarkWatched, onRemove, onAddT
           <button
             {...attributes}
             {...listeners}
+            type="button"
+            aria-label={`Reorder ${item.title}`}
             className="flex items-center cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none"
           >
-            <GripVertical size={16} />
+            <GripVertical size={16} aria-hidden />
           </button>
         }
       />
