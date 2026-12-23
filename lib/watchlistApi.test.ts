@@ -14,7 +14,7 @@ const db = vi.hoisted(() => ({
 }));
 const progress = vi.hoisted(() => ({ setProgress: vi.fn(), clearProgress: vi.fn() }));
 vi.mock('./db.js', () => ({ getDb: () => ({}) }));
-vi.mock('./auth.js', () => ({ requireUserId: () => 7 }));
+vi.mock('./auth.js', () => ({ requireUserId: async () => 7 }));
 vi.mock('./watchlistDb.js', () => db);
 vi.mock('./progressDb.js', () => progress);
 

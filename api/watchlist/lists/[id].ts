@@ -9,7 +9,7 @@ import { parseListName, sendJson, sendWatchlistError } from "../../../lib/watchl
 // than behind the api/watchlist/[...path].ts catch-all one level deeper.
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  const userId = requireUserId(req, res);
+  const userId = await requireUserId(req, res);
   if (userId === null) return;
 
   const url = new URL(req.url ?? "/", "http://localhost");

@@ -13,7 +13,7 @@ import { parsePlacement, sendJson, sendWatchlistError } from "../../../lib/watch
 // file rather than living behind the catch-all one level deeper.
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  const userId = requireUserId(req, res);
+  const userId = await requireUserId(req, res);
   if (userId === null) return;
 
   const url = new URL(req.url ?? "/", "http://localhost");

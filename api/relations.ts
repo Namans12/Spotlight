@@ -85,7 +85,7 @@ function parseKey(raw: unknown): RelationKey | null {
 async function handleSuppress(req: IncomingMessage, res: ServerResponse) {
   // Any signed-in user may suppress an edge — for themselves only, checked
   // before anything is read or parsed.
-  const userId = requireUserId(req, res);
+  const userId = await requireUserId(req, res);
   if (userId === null) return;
 
   // Unlike GET, this writes a row per call and nothing else bounds how many.
@@ -202,8 +202,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (isRateLimited(req)) return sendJson(res, 200, EMPTY_RELATIONS, "no-store");
 
   const key: RelationKey = { tmdbId, mediaType };
-  const userId = getSessionUserId(req);
   try {
+    const userId = await getSessionUserId(req);
     const sql = getDb();
     let relations = await getRelations(sql, key, depth, userId);
 

@@ -31,7 +31,7 @@ import {
 // the catch-all's own root.
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  const userId = requireUserId(req, res);
+  const userId = await requireUserId(req, res);
   if (userId === null) return;
 
   const url = new URL(req.url ?? "/", "http://localhost");
