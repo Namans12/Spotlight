@@ -152,3 +152,16 @@ describe('Home season count', () => {
     await waitFor(() => expect(fetchSeasonsBatch).toHaveBeenCalledWith([1668]));
   });
 });
+
+it('shows every section for a ?section= it does not know', async () => {
+  vi.mocked(fetchDigest).mockResolvedValue(digest([release({ title: 'Jawan' })]));
+  renderHome(['/?section=nonsense']);
+  expect(await screen.findByText('Jawan')).toBeInTheDocument();
+});
+
+it('offers a retry when the releases could not load', async () => {
+  vi.mocked(fetchDigest).mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(digest([release({ title: 'Jawan' })]));
+  renderHome();
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Jawan')).toBeInTheDocument();
+});

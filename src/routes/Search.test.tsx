@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Search from './Search';
 import type { Movie } from '@/types/movie';
@@ -39,6 +39,8 @@ function renderSearch(initialEntries = ['/search?q=love']) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={initialEntries}>
+        <Link to="/search?q=storm">search storm</Link>
+        <Link to="/search">new search</Link>
         <Search />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -123,5 +125,57 @@ describe('Search language filter', () => {
     expect(screen.getByText('Judaa')).toBeInTheDocument();
     expect(screen.getByText('Brahmakamala')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('Bharat Desh Hai Mera')).not.toBeInTheDocument());
+  });
+});
+
+describe('Search follows the address', () => {
+  const box = () => screen.getByRole('textbox', { name: 'Search films and series' });
+
+  it('searches again when the query in the address changes', async () => {
+    vi.mocked(searchMovies).mockImplementation(async (q) => [movie({ id: q.length, title: `Result for ${q}` })]);
+    const user = userEvent.setup();
+    renderSearch();
+    await screen.findByText('Result for love');
+    await user.click(screen.getByText('search storm'));
+    expect(await screen.findByText('Result for storm')).toBeInTheDocument();
+    expect(box()).toHaveValue('storm');
+
+    await user.click(screen.getByText('new search'));
+    expect(screen.queryByText('Result for storm')).not.toBeInTheDocument();
+    expect(screen.getByText('Search for movies & TV shows')).toBeInTheDocument();
+    expect(box()).toHaveValue('');
+  });
+
+  it('shows the latest search even when an earlier one answers last', async () => {
+    const answers = new Map<string, (movies: Movie[]) => void>();
+    vi.mocked(searchMovies).mockImplementation((q) => new Promise((resolve) => { answers.set(q, resolve); }));
+    const user = userEvent.setup();
+    renderSearch();
+    await user.clear(box());
+    await user.type(box(), 'storm{Enter}');
+    await waitFor(() => expect(answers.has('storm')).toBe(true));
+    answers.get('storm')!([movie({ id: 2, title: 'The Storm' })]);
+    await screen.findByText('The Storm');
+    answers.get('love')!([movie({ id: 1, title: 'Love Story' })]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText('The Storm')).toBeInTheDocument();
+    expect(screen.queryByText('Love Story')).not.toBeInTheDocument();
+  });
+
+  it('does not leave the last results under a failed search', async () => {
+    vi.mocked(searchMovies).mockResolvedValueOnce([movie({ id: 1, title: 'Love Story' })]).mockRejectedValueOnce(new Error('down'));
+    const user = userEvent.setup();
+    renderSearch();
+    await screen.findByText('Love Story');
+    await user.clear(box());
+    await user.type(box(), 'storm{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Search failed');
+    expect(screen.queryByText('Love Story')).not.toBeInTheDocument();
+
+    // The same words again is a retry, not a no-op.
+    vi.mocked(searchMovies).mockResolvedValueOnce([movie({ id: 2, title: 'The Storm' })]);
+    await user.type(box(), '{Enter}');
+    expect(await screen.findByText('The Storm')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

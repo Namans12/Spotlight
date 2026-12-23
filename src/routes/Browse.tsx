@@ -95,16 +95,22 @@ export default function Browse() {
       Promise.allSettled([trendingQuery.refetch(), popularMoviesQuery.refetch(), popularTVQuery.refetch()]),
       REFRESH_TIMEOUT_MS,
     );
-    const timedOut = outcome === 'timeout';
 
     const elapsed = Date.now() - startedAt;
     if (elapsed < MIN_SPIN_MS) await sleep(MIN_SPIN_MS - elapsed);
 
-    if (timedOut) {
+    if (outcome === 'timeout') {
       // Don't claim success we can't back up — quietly drop back to idle
       // rather than showing the checkmark for a refresh that never finished.
       setRefreshState('idle');
       toast.error('Refresh is taking longer than expected. Try again in a moment.');
+      return;
+    }
+
+    // refetch() resolves either way; the failure is in what it resolves to.
+    if (outcome.some((r) => r.status === 'rejected' || r.value.isError)) {
+      setRefreshState('idle');
+      toast.error('Could not refresh everything. Try again in a moment.');
       return;
     }
 

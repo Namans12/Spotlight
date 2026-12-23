@@ -329,3 +329,37 @@ describe('Calendar event details', () => {
     expect(await screen.findByText(/Could not check listings; availability is unknown/)).toBeInTheDocument();
   });
 });
+
+describe('Calendar with nothing to show', () => {
+  it('says the filters hid everything, and clears them', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'Hindi Film', language: 'hi' })] });
+    const user = userEvent.setup();
+    renderCalendar(['/calendar?month=2026-08&type=tv&language=ta']);
+    expect(await screen.findByText(/1 release in August 2026, but none are shows in Tamil/)).toBeInTheDocument();
+    expect(screen.queryByText(/No known releases/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('Hindi Film')).toBeInTheDocument();
+  });
+
+  it('names the tab when only that tab is empty', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'In Cinemas Film' })] });
+    renderCalendar(['/calendar?month=2026-08&kind=streaming']);
+    expect(await screen.findByText('Nothing under Streaming for August 2026 yet')).toBeInTheDocument();
+  });
+
+  it('still says a month is empty when it is', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [] });
+    renderCalendar(['/calendar?month=2026-08&language=ta']);
+    expect(await screen.findByText('No known releases for August 2026 yet')).toBeInTheDocument();
+  });
+
+  it.each(['abc', '2026-13', '2026-8'])('falls back to this month and all kinds for an address it cannot read: %s', async (month) => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'Some Release' })] });
+    renderCalendar([`/calendar?month=${month}&kind=nonsense`]);
+    const now = new Date();
+    const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    await waitFor(() => expect(fetchCalendarMonth).toHaveBeenCalledWith(thisMonth));
+    expect(await screen.findByText('Some Release')).toBeInTheDocument();
+    expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+  });
+});

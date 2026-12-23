@@ -27,7 +27,7 @@ export default function Home() {
   const [mediaType] = useMediaScope();
 
   const windowKey: WindowKey = params.get('window') === 'coming_up' ? 'coming_up' : 'out_now';
-  const section = (params.get('section') as SectionFilter) || 'all';
+  const section: SectionFilter = SECTION_ORDER.find((s) => s === params.get('section')) ?? 'all';
   // Comma-joined in the URL so a deep link can carry more than one platform
   // (e.g. ?platform=Netflix,Hulu) the same way the Calendar language filter does.
   const selectedPlatforms = useMemo(() => {

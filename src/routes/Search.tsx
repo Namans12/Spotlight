@@ -1,7 +1,7 @@
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { Search as SearchIcon, Loader2, Globe } from 'lucide-react';
-import { Movie } from '@/types/movie';
 import { searchMovies } from '@/lib/tmdb';
 import { PosterCard } from '@/components/release/PosterCard';
 import { FilterSelect } from '@/components/ui/filter-select';
@@ -16,34 +16,29 @@ export default function Search() {
   const wl = useWatchlistContext();
   const [params, setParams] = useSearchParams();
   const [mediaType] = useMediaScope();
-  const [query, setQuery] = useState(params.get('q') || '');
-  const [results, setResults] = useState<Movie[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [searched, setSearched] = useState(false);
+  // The address says what is being searched for; the box only holds what is
+  // being typed. So Back, a link and a reload all search like the button does,
+  // and an answer that arrives late belongs to its own query, not to this one.
+  const q = (params.get('q') ?? '').trim();
+  const [query, setQuery] = useState(q);
+  useEffect(() => setQuery(q), [q]);
 
-  const runSearch = useCallback(async (q: string) => {
-    if (!q.trim()) return;
-    setLoading(true);
-    setError('');
-    setSearched(true);
-    try {
-      const data = await searchMovies(q);
-      setResults(data);
-      if (data.length === 0) setError('No results found. Try a different search term.');
-    } catch {
-      setError('Search failed. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Run the search once on mount if the URL already carries a query (deep link / reload).
-  useEffect(() => {
-    const initial = params.get('q');
-    if (initial) runSearch(initial);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const search = useQuery({
+    queryKey: ['tmdb', 'search', q],
+    queryFn: () => searchMovies(q),
+    enabled: q !== '',
+    // Keeps the last results up while the next ones load, but not if they fail.
+    placeholderData: keepPreviousData,
+  });
+  const loading = search.isFetching;
+  const results = useMemo(() => (q ? search.data ?? [] : []), [q, search.data]);
+  const error = !q
+    ? ''
+    : search.isError
+      ? 'Search failed. Please try again.'
+      : search.data?.length === 0 && !search.isPlaceholderData
+        ? 'No results found. Try a different search term.'
+        : '';
 
   // The topbar's Movies/Shows scope narrows what TMDB gave back, rather than
   // issuing a second, differently-scoped request.
@@ -87,12 +82,16 @@ export default function Search() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!query.trim()) return;
+    const next = query.trim();
+    if (!next) return;
+    if (next === q) {
+      void search.refetch();
+      return;
+    }
     // Merge rather than replace: a bare { q } would drop the topbar's ?type.
-    const next = new URLSearchParams(params);
-    next.set('q', query);
-    setParams(next, { replace: true });
-    runSearch(query);
+    const updated = new URLSearchParams(params);
+    updated.set('q', next);
+    setParams(updated, { replace: true });
   };
 
   return (
@@ -114,7 +113,6 @@ export default function Search() {
         </div>
         <button
           type="submit"
-          disabled={loading}
           className="inline-flex h-control-lg shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold leading-none text-accent-foreground transition-all hover:brightness-110 disabled:opacity-50"
         >
           {loading ? <Loader2 size={16} className="animate-spin shrink-0" /> : <SearchIcon size={16} className="shrink-0" />}
@@ -123,7 +121,7 @@ export default function Search() {
       </form>
 
       {error && (
-        <div className="p-3 bg-danger/10 border border-danger/20 rounded-xl">
+        <div role="alert" className="p-3 bg-danger/10 border border-danger/20 rounded-xl">
           <p className="text-xs text-danger font-medium">{error}</p>
         </div>
       )}
@@ -182,7 +180,7 @@ export default function Search() {
         ))}
       </div>
 
-      {!searched && !loading && results.length === 0 && (
+      {!q && (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
           <SearchIcon size={40} className="mb-3 opacity-30 shrink-0" />
           <p className="text-sm font-medium">Search for movies & TV shows</p>

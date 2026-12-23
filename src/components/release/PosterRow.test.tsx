@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PosterRow } from './PosterRow';
+import { PosterCard } from './PosterCard';
 import type { Movie } from '@/types/movie';
 
 vi.mock('@/contexts/watchlist-context', async () => {
@@ -158,4 +159,20 @@ describe('marking a title seen', () => {
     await user.click(screen.getByText('Cars'));
     expect(screen.getByTestId('path').textContent).toBe('/title/movie/920');
   });
+});
+
+it('opens "Release details" on a card without leaving the page', async () => {
+  const user = userEvent.setup();
+  const Where = () => <p>at {useLocation().pathname}</p>;
+  render(
+    <MemoryRouter>
+      <Where />
+      <PosterCard linkTo="/title/movie/1" item={{ id: 1, title: 'X', mediaType: 'movie', releaseDate: '', evidence: {} }} />
+    </MemoryRouter>,
+  );
+  await user.click(screen.getByText('Release details'));
+  expect(screen.getByRole('group')).toHaveAttribute('open');
+  expect(screen.getByText('at /')).toBeInTheDocument();
+  // Nothing interactive may sit inside the card's link.
+  expect(screen.getByRole('link', { name: 'X' }).querySelector('button, summary')).toBeNull();
 });
