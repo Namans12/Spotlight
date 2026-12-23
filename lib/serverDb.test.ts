@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addWatchlistItem, moveWatchlistItem } from './watchlistDb';
+import { claimRefreshDispatch, markRefreshDispatched, PER_USER_DAILY_QUOTA } from './refreshDispatchDb';
 import type { AddWatchlistItemBody } from '../shared/types/watchlist';
 
 // Opt-in, like tests/test_alert_concurrency_db.py: needs a disposable
@@ -63,5 +64,27 @@ describe.skipIf(!DSN)('writes racing across instances', () => {
     expect(await moveWatchlistItem(sql, alice, saved!.dbId, 'custom', bobsList)).toBeNull();
     const rows = await sql`SELECT bucket FROM watchlist_items WHERE user_id = ${alice} AND tmdb_id = 500`;
     expect(rows.map((row) => row.bucket)).toEqual(['watchlist']);
+  });
+
+  it('lets exactly one of several simultaneous refreshes through', async () => {
+    const claims = await Promise.all(clients.map((sql) => claimRefreshDispatch(sql, alice)));
+    expect(claims.filter((claim) => claim.allowed)).toHaveLength(1);
+  });
+
+  it('charges the daily quota for accepted refreshes only', async () => {
+    const [sql] = clients;
+    const past = (ok: boolean) => sql`
+      INSERT INTO refresh_dispatches (user_id, ok, dispatched_at)
+      SELECT ${bob}, ${ok}, now() - interval '1 hour' * n FROM generate_series(1, ${PER_USER_DAILY_QUOTA}) AS n`;
+    await sql`DELETE FROM refresh_dispatches`;
+    await past(false);
+    const claim = await claimRefreshDispatch(sql, bob);
+    expect(claim.allowed).toBe(true);
+    if (claim.allowed) await markRefreshDispatched(sql, claim.dispatchId);
+    expect(await sql`SELECT 1 FROM refresh_dispatches WHERE ok`).toHaveLength(1);
+
+    await sql`DELETE FROM refresh_dispatches`;
+    await past(true);
+    expect((await claimRefreshDispatch(sql, bob)).allowed).toBe(false);
   });
 });
