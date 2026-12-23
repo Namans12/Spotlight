@@ -445,3 +445,20 @@ describe('stream resilience', () => {
     await expect(finished).rejects.toThrow('connection lost');
   });
 });
+
+describe('request timeouts', () => {
+  it("wait longer than the service's own limit for the slow calls, and stay short for the database reads", async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    fetchMock.mockImplementation(async () => jsonResponse({}));
+    const api = await loadApi();
+    // A draft may take the service 60 seconds; giving up sooner wastes the daily slot it took.
+    await api.fetchGuess(params);
+    expect(timeout.mock.lastCall![0]).toBeGreaterThan(60_000);
+    await api.fetchPlanNight({ city: 'delhi', mediaType: 'movie', tmdbId: 5 });
+    expect(timeout.mock.lastCall![0]).toBe(45_000);
+    await api.fetchBoard('delhi', 'cafe');
+    expect(timeout.mock.lastCall![0]).toBe(16_000);
+    await api.fetchTitleLocations('movie', 5);
+    expect(timeout.mock.lastCall![0]).toBe(16_000);
+  });
+});

@@ -24,6 +24,12 @@ export function pulseConfigured(): boolean {
  *  this is not coming back. Streams get no overall timeout — a brief or a chat
  *  is legitimately long-lived — only the caller's AbortSignal. */
 const JSON_TIMEOUT_MS = 16_000;
+/** A guess is one model draft, which the service itself cuts at 60 seconds
+ *  (DRAFT_DEADLINE_MS). Giving up sooner would lose an answer that has already
+ *  cost one of the visitor's daily drafts. */
+const GUESS_TIMEOUT_MS = 65_000;
+/** Plan-night's Qloo calls can wait behind others and back off when rate limited. */
+const PLAN_NIGHT_TIMEOUT_MS = 45_000;
 
 /**
  * A non-2xx answer from the Pulse service. Extends HttpError so the repo-wide
@@ -214,7 +220,7 @@ export async function fetchBoard(city: string, type: BusinessType, signal?: Abor
 }
 
 export async function fetchGuess(params: TitleParams, signal?: AbortSignal): Promise<Campaign> {
-  const res = await pulseFetch('/guess', { query: titleQuery(params), signal, timeoutMs: JSON_TIMEOUT_MS });
+  const res = await pulseFetch('/guess', { query: titleQuery(params), signal, timeoutMs: GUESS_TIMEOUT_MS });
   return (await res.json()) as Campaign;
 }
 
@@ -234,7 +240,7 @@ export async function fetchPlanNight(
   const res = await pulseFetch('/plan-night', {
     query: { city: params.city, mediaType: params.mediaType, tmdbId: params.tmdbId },
     signal,
-    timeoutMs: JSON_TIMEOUT_MS,
+    timeoutMs: PLAN_NIGHT_TIMEOUT_MS,
   });
   return (await res.json()) as PlanNightResponse;
 }
