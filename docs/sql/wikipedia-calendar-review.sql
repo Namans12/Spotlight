@@ -34,15 +34,16 @@ FROM (
 WHERE first_date <> last_date
 ORDER BY title, release_date, id;
 
--- 3. Days holding unusually many films from one page. The old parser piled
---    misread rows onto the previous date, and past dates are never re-imported,
---    so a misdated past film may have no correct twin in query 2.
+-- 3. Days holding unusually many films from one page. On some page layouts the
+--    old parser filed rows under the previous date. Past dates are never
+--    re-imported, so such a row may have no correct twin in query 2. A busy
+--    release day looks the same: check source_url before treating it as wrong.
 SELECT release_date, language, source_url, count(DISTINCT title) AS films,
        array_agg(DISTINCT title ORDER BY title) AS titles
 FROM calendar_entries
 WHERE origin = 'wikipedia'
 GROUP BY release_date, language, source_url
-HAVING count(DISTINCT title) > 8
+HAVING count(DISTINCT title) > 5
 ORDER BY films DESC, release_date;
 
 ROLLBACK;
