@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { tmdbDetail } from "../../../lib/tmdbProxy.js";
 import { assertTmdbConfigured, loadConfig } from "./config.js";
 import { corsHeaders } from "./http/cors.js";
-import { createRouter, type Handler } from "./http/router.js";
+import { createRouter, dispatch, type Handler } from "./http/router.js";
 import { createToolProvider } from "./agent/tools.js";
 import { createGroqClient, LlmError } from "./llm/client.js";
 import { createQlooClient } from "./qloo/client.js";
@@ -161,17 +161,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  try {
-    // The Host header is client-controlled and only needed to parse the path
-    // and query, so a fixed base avoids trusting it.
-    await route(req, res, new URL(req.url ?? "/", "http://pulse.local"));
-  } catch (err) {
-    console.error("unhandled request error", err);
-    if (!res.headersSent) {
-      res.writeHead(500, { "Content-Type": "application/json" });
-    }
-    res.end(JSON.stringify({ error: "internal_error" }));
-  }
+  await dispatch(route, req, res);
 });
 
 server.listen(config.port, () => {

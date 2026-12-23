@@ -19,3 +19,28 @@ export function createRouter(routes: Record<string, Handler>): Handler {
     await handler(req, res, url);
   };
 }
+
+const fail = (res: ServerResponse, status: number, error: string) => {
+  if (!res.headersSent) res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ error }));
+};
+
+/** Parses the request target and runs the router. A target that is not a URL
+ *  ("//" is one) is the caller's mistake, so it is a 400; anything a handler
+ *  throws is ours, so it is logged and answered with a 500 that says nothing. */
+export async function dispatch(route: Handler, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  let url: URL;
+  try {
+    // The Host header is client-controlled and only needed to parse the path
+    // and query, so a fixed base avoids trusting it.
+    url = new URL(req.url ?? "/", "http://pulse.local");
+  } catch {
+    return fail(res, 400, "bad_request");
+  }
+  try {
+    await route(req, res, url);
+  } catch (err) {
+    console.error("unhandled request error", err);
+    fail(res, 500, "internal_error");
+  }
+}
