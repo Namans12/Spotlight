@@ -154,3 +154,33 @@ def test_regional_language_discovery_expands_without_changing_regional_filters(m
     assert len(calls) == 2
     assert calls[1][1] == {**base, 'with_original_language': 'te'}
     assert calls[1][2] == 1
+
+
+def test_every_regional_theatrical_date_is_collected():
+    """A limited release and a later wide one are separate events, so neither
+    may be reported as having replaced the other."""
+    dates = {}
+    payload = release_dates(IN=["2026-12-25", "2027-01-14"], US=["2026-12-18"])
+    sync.theatrical_window(FakeSession(payload), "key", 1, "IN", None, dates)
+    assert dates == {1: {"2026-12-25", "2027-01-14"}}
+
+
+def test_a_film_missing_from_tmdb_is_not_evidence_that_its_dates_moved():
+    dates = {}
+    sync.theatrical_window(FakeSession(None), "key", 1, "IN", None, dates)
+    assert dates == {}
+
+
+def test_only_dates_tmdb_no_longer_lists_are_reported():
+    class Cursor:
+        def execute(self, sql, params):
+            assert sql.lstrip().startswith("SELECT")
+            self.params = params
+
+        def fetchall(self):
+            return [(10, "Moved", 1, "2026-12-25"), (11, "Moved", 1, "2027-01-14"), (12, "Same", 2, "2026-12-31")]
+
+    cur = Cursor()
+    rows = sync.superseded_rows(cur, {1: {"2027-01-14"}, 2: {"2026-12-31"}}, "IN", "2026-12-24")
+    assert rows == [(10, "Moved", 1, "2026-12-25")]
+    assert cur.params == ([1, 2], "2026-12-24", "IN")

@@ -114,3 +114,42 @@ def test_verifier_reports_conflicts_without_mutating_rows(monkeypatch, capsys):
     assert v.main() == 0
     assert len(statements) == 1 and statements[0].lstrip().startswith('SELECT')
     assert 'no rows changed' in capsys.readouterr().out
+
+
+class _Session:
+    def __init__(self, status):
+        self.status = status
+
+    def get(self, *_args, **_kwargs):
+        response = type("Response", (), {"status_code": self.status, "json": lambda _self: {"title": "Film"}})
+        return response()
+
+
+def test_a_deleted_title_is_told_apart_from_an_unreachable_one(monkeypatch):
+    monkeypatch.setattr(v.time, "sleep", lambda _s: None)
+    assert v.tmdb_request(_Session(404), "key", "/movie/1") == {}
+    assert v.tmdb_request(_Session(503), "key", "/movie/1") is None
+
+
+def test_the_report_names_links_whose_title_no_longer_exists(monkeypatch, capsys):
+    rows = [(1, "Gone", "hi", 10, "movie", "2026-11-10"), (2, "Offline", "hi", 11, "movie", "2026-11-10")]
+
+    class Cursor:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def execute(self, _sql): pass
+        def fetchall(self): return rows
+
+    class Connection(Cursor):
+        def cursor(self): return Cursor()
+
+    monkeypatch.setenv("DATABASE_URL", "fixture")
+    monkeypatch.setenv("TMDB_API_KEY", "fixture")
+    monkeypatch.setattr(v, "load_local_env", lambda *_: None)
+    monkeypatch.setattr(v.psycopg, "connect", lambda *_a, **_k: Connection())
+    monkeypatch.setattr(v, "tmdb_request", lambda _s, _k, path: {} if path == "/movie/10" else None)
+    monkeypatch.setattr(sys, "argv", ["verify_calendar_tmdb_links.py"])
+    assert v.main() == 0
+    out = capsys.readouterr().out
+    assert "REVIEW not on TMDB id=1 'Gone'" in out
+    assert "(1 unreachable, 1 not on TMDB)" in out

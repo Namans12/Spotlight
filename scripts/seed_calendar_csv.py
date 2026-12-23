@@ -1,10 +1,12 @@
 """One-time loader: release_calendar_may_dec_2026.csv -> calendar_entries.
 
-Run once, manually, against production DATABASE_URL:
+Run once, manually, against the DATABASE_URL of a newly created database:
 
     python scripts/seed_calendar_csv.py
 
 Safe to re-run: source-record keys distinguish rows and their duplicate occurrences.
+Not for a database seeded before migration 0018, though: those rows carry no key,
+so this would add all of them a second time.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from lib_py.db import get_connection
 from lib_py.event_identity import source_record_key
+from sync_theatrical_district import LANGUAGE_TO_ISO
 from platform_names import classify_platform, media_type_from_entry_type
 
 CSV_PATH = Path(__file__).resolve().parent.parent / "release_calendar_may_dec_2026.csv"
@@ -45,7 +48,9 @@ def main() -> None:
                 (
                     row["date"],
                     row["title"],
-                    row.get("language") or None,
+                    # An unmapped name goes through unchanged for the ISO check
+                    # constraint to reject, rather than losing the language.
+                    LANGUAGE_TO_ISO.get(row["language"].lower(), row["language"]) if row.get("language") else None,
                     row["type"],
                     classify_platform(row["type"], row.get("platform_or_distributor")) == "theatrical",
                     row.get("platform_or_distributor") or None,
