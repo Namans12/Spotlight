@@ -52,6 +52,7 @@ export interface BriefRequest {
 
 export const NO_ENTITY_NOTE = "Qloo has no entity for this title yet, so there is no taste data for it.";
 export const RESOLVE_FAILED_NOTE = "Qloo could not be reached to look this title up, so there is no taste data for it right now. Try again shortly.";
+export const NO_TITLE_NOTE = "This title's details could not be loaded, so no campaign was drafted. Try again shortly.";
 const RATE_LIMITED_NOTE = "Qloo is busy and rate limiting requests, so this section is missing. Try again in a moment.";
 const GENERIC_ERROR_NOTE = "This section could not be loaded just now. Try again shortly.";
 /** Shared with plan-night, which filters its venues by place tags the same way. */
@@ -260,6 +261,13 @@ export async function* streamBrief(deps: BriefDeps, req: BriefRequest): AsyncGen
 
     if (spec.sections.includes("campaign")) {
       if (signal?.aborted) return;
+      // The writer needs the real title and release date; without them it would
+      // spend a draft on "Untitled" and the result would be kept.
+      if (!summary) {
+        yield { type: "section", key: "campaign", section: { status: "degraded", data: null, provenance: [], note: NO_TITLE_NOTE } };
+        yield { type: "done" };
+        return;
+      }
       // Through a promise chain, so a drafter that throws before returning a
       // promise is caught the same way as one that rejects.
       const campaign = await Promise.resolve()

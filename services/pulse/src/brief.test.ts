@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BriefEvent, BriefHeader, BriefSectionKey, EvidenceSection, Venue } from "../../../shared/types/pulse.js";
-import { streamBrief } from "./brief.js";
+import { NO_TITLE_NOTE, streamBrief } from "./brief.js";
 import { BUSINESS_TYPES, filterVenues } from "./businessTypes.js";
 import { getCity } from "./cities.js";
 import { RateLimitedError } from "./qloo/limiter.js";
@@ -59,10 +59,15 @@ describe("streamBrief", () => {
 
   it("still streams when the title lookup finds nothing or throws", async () => {
     for (const header of [async () => null, async () => { throw new Error("tmdb down"); }]) {
-      const deps = fixtureDeps({ header });
+      const draftCampaign = vi.fn();
+      const deps = fixtureDeps({ header, draftCampaign });
       const events = await collect(streamBrief(deps, { city: delhi, businessType: "cafe", key: key(5) }));
       expect(headerOf(events)).toMatchObject({ title: "Untitled", posterUrl: null, releaseDate: null });
       expect(sectionOf(events, "who").status).toBe("ok");
+      // A campaign about "Untitled" would be nonsense, spend a slot and be kept for an hour.
+      expect(draftCampaign).not.toHaveBeenCalled();
+      expect(sectionOf(events, "campaign")).toEqual({ status: "degraded", data: null, provenance: [], note: NO_TITLE_NOTE });
+      expect(names(events).at(-1)).toBe("done");
     }
   });
 
