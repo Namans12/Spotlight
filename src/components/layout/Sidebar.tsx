@@ -6,6 +6,7 @@ import { SpotlightLogo } from '@/components/brand/SpotlightLogo';
 import { useWatchlistContext } from '@/contexts/WatchlistContext';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchDigest } from '@/lib/api';
+import { pulseConfigured } from '@/lib/pulseApi';
 import { useSidebar } from './SidebarContext';
 import { cn, formatDayMonthYearTime } from '@/lib/utils';
 import {
@@ -44,7 +45,8 @@ function useNavGroups(): { heading: string; items: NavItem[] }[] {
       items: [
         { to: '/', label: 'Home', icon: <HomeIcon size={18} />, end: true },
         { to: '/calendar', label: 'Calendar', icon: <CalendarDays size={18} /> },
-        { to: '/pulse', label: 'Pulse', icon: <Activity size={18} /> },
+        // Pulse is a separate service; without one the page would only say so.
+        ...(pulseConfigured() ? [{ to: '/pulse', label: 'Pulse', icon: <Activity size={18} /> }] : []),
         { to: '/browse', label: 'Browse', icon: <Compass size={18} /> },
         { to: '/search', label: 'Search', icon: <Search size={18} /> },
         { to: '/duel', label: "Can't decide", icon: <Swords size={18} /> },
