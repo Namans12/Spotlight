@@ -5,7 +5,7 @@
 import type { Campaign, EvidenceSection } from "../../../shared/types/pulse.js";
 import type { CampaignContext, DraftCampaign } from "./brief.js";
 import { buildBundle, DRAFT_DEADLINE_MS, draftCampaign, isFallback, type EvidenceFact } from "./campaign.js";
-import { createTtlCache, type TtlCache } from "./campaignCache.js";
+import { createTtlCache, shareDraft, type TtlCache } from "./campaignCache.js";
 import { LlmError, type LlmClient, type LlmErrorKind } from "./llm/client.js";
 import type { CapDecision, UsageCaller } from "./usage.js";
 
@@ -42,6 +42,8 @@ const LIMIT_REACHED_NOTE = "The AI writer has reached its limit for now — the 
 const WRITER_LIMITS = "AI proposals using existing products and owned channels. References identify supporting context; citation checks do not verify wording, feasibility, rights or outcomes. Confirm menu fit and margins before acting.";
 
 const withoutData = (status: "empty" | "degraded", note: string): EvidenceSection<unknown> => ({ status, data: null, provenance: [], note });
+/** One object, so that a refusal can be told apart from a draft (see shareDraft). */
+const CAPPED = withoutData("degraded", CAP_HIT);
 
 /** A campaign drafted while an evidence section had failed or was a stopgap
  *  describes a partial picture, so it is not kept for an hour. */
@@ -69,24 +71,15 @@ export function makeDraftCampaign(deps: CampaignSectionDeps): DraftCampaign {
     const hit = cache.get(key);
     if (hit) return hit;
 
-    // Two overlapping views of the same brief share one draft, and so one
-    // usage slot. Nothing awaits between the cache read, this read and the
-    // set below, so the second caller always finds the first one's promise.
-    const pending = inflight.get(key);
-    if (pending) return pending;
-    const work = draft(ctx, llm, key, bundle);
-    inflight.set(key, work);
-    try {
-      return await work;
-    } finally {
-      if (inflight.get(key) === work) inflight.delete(key);
-    }
+    // Nothing awaits between the cache read above and the in-flight read
+    // inside, so a second overlapping view always finds the first one.
+    return shareDraft(inflight, key, () => draft(ctx, llm, key, bundle), (s) => s === CAPPED);
   };
 
   async function draft(ctx: CampaignContext, llm: LlmClient, key: string, bundle: EvidenceFact[]): Promise<EvidenceSection<unknown>> {
     const { header, businessType } = ctx;
     const decision = await deps.takeUsage(ctx.caller ?? { session: "unknown", address: "unknown" });
-    if (!decision.allowed) return withoutData("degraded", CAP_HIT);
+    if (!decision.allowed) return CAPPED;
 
     const report = (context: string, err: unknown) => {
       try { deps.onError?.(context, err); } catch { /* a broken logger must not break the brief */ }
@@ -95,7 +88,7 @@ export function makeDraftCampaign(deps: CampaignSectionDeps): DraftCampaign {
     // nothing else would cut it. It is deliberately NOT tied to this request's
     // connection: overlapping views of one brief share this draft (see `inflight`),
     // so one reader leaving must not cancel it for the others. A cut draft is not
-    // cached and leaves no in-flight entry (the caller's finally clears it); the usage
+    // cached and leaves no in-flight entry (shareDraft clears it); the usage
     // slot taken above stays taken.
     const deadline = AbortSignal.timeout(deps.draftDeadlineMs ?? DRAFT_DEADLINE_MS);
     let campaign: Campaign;

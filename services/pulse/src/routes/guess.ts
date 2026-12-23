@@ -1,7 +1,7 @@
 import type { TitleSummary } from "../brief.js";
 import type { BusinessType, Campaign } from "../../../../shared/types/pulse.js";
 import { DRAFT_DEADLINE_MS, draftWithoutQloo, isFallback } from "../campaign.js";
-import { createTtlCache, type TtlCache } from "../campaignCache.js";
+import { createTtlCache, shareDraft, type TtlCache } from "../campaignCache.js";
 import { clientAddress, type RateLimiter } from "../http/rateLimit.js";
 import type { Handler } from "../http/router.js";
 import { LlmError, type LlmClient } from "../llm/client.js";
@@ -85,17 +85,9 @@ export function guessHandler(deps: GuessRouteDeps): Handler {
     if (filled) return json(res, 200, filled);
 
     try {
-      // Two simultaneous identical guesses share one draft, and so one usage
-      // slot. Nothing awaits between the cache read above, this read and the
-      // set below, so the second caller always finds the first one's promise.
-      let work = inflight.get(cacheKey);
-      if (!work) {
-        const mine: Promise<Drafted> = draft(req, summary, city.name, businessType, cacheKey);
-        work = mine;
-        inflight.set(cacheKey, mine);
-        void mine.then(() => undefined, () => undefined).finally(() => { if (inflight.get(cacheKey) === mine) inflight.delete(cacheKey); });
-      }
-      const result = await work;
+      // Nothing awaits between the cache read above and the in-flight read
+      // inside, so a second simultaneous guess always finds the first one.
+      const result = await shareDraft(inflight, cacheKey, () => draft(req, summary, city.name, businessType, cacheKey), (r) => "capped" in r);
       if ("capped" in result) return json(res, 429, { error: "daily_limit" });
       if ("busy" in result) return json(res, 429, { error: "rate_limited" }, { "Retry-After": "10" });
       json(res, 200, result.campaign);

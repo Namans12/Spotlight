@@ -258,14 +258,25 @@ describe("makeDraftCampaign in-flight de-duplication", () => {
     expect(takeUsage).toHaveBeenCalledTimes(3);
   });
 
-  it("a shared cap refusal is shared too and is not cached", async () => {
+  it("one visitor's cap refusal is not passed on to others who joined the same draft, and they still share one", async () => {
+    const { llm, gates } = gatedLlm();
+    const takeUsage = vi.fn(async (c: UsageCaller) => (c.session === "s-a" ? { allowed: false, reason: "session_cap" } as const : { allowed: true } as const));
+    const draft = makeDraftCampaign({ llm, model: "m-1", takeUsage });
+    const [a, b, c] = ["s-a", "s-b", "s-c"].map((s) => draft(ctxOf({ caller: by(s) })));
+    expect((await a).note).toBe(NOTES.cap);
+    await flush();
+    expect(gates).toHaveLength(1);
+    gates[0].resolve(OK_REPLY);
+    expect((await b).status).toBe("ok");
+    expect(await c).toBe(await b);
+    expect(takeUsage.mock.calls.map(([x]) => x.session)).toEqual(["s-a", "s-b"]);
+  });
+
+  it("a cap refusal is not cached, and everyone out of budget is told so", async () => {
     const { llm, gates } = gatedLlm();
     const takeUsage = vi.fn(async (_c: UsageCaller) => ({ allowed: false, reason: "session_cap" }) as const);
     const draft = makeDraftCampaign({ llm, model: "m-1", takeUsage });
-    const [a, b] = await Promise.all([draft(ctxOf()), draft(ctxOf())]);
-    expect(a.note).toBe(NOTES.cap);
-    expect(b).toBe(a);
-    expect(takeUsage).toHaveBeenCalledTimes(1);
+    for (const s of await Promise.all([draft(ctxOf()), draft(ctxOf())])) expect(s.note).toBe(NOTES.cap);
     expect(gates).toHaveLength(0);
   });
 });

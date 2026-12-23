@@ -6,7 +6,7 @@ import { createTtlCache } from "../campaignCache.js";
 import { createRateLimiter } from "../http/rateLimit.js";
 import { createRouter } from "../http/router.js";
 import { LlmError } from "../llm/client.js";
-import { callerKeys } from "../usage.js";
+import { callerKeys, type UsageCaller } from "../usage.js";
 import { fakeLlm, type FakeLlm } from "../testing/llm.js";
 import { guessHandler, type GuessRouteDeps } from "./guess.js";
 
@@ -206,11 +206,29 @@ describe("GET /guess", () => {
       log.mockRestore();
     });
 
-    it("a shared cap refusal is shared and answers 429 to both", async () => {
-      const { get, deps, llm } = await start({ takeUsage: vi.fn(async () => { await new Promise((r) => setTimeout(r, 20)); return { allowed: false, reason: "session_cap" } as const; }) });
-      const [ra, rb] = await Promise.all([get(GOOD), get(GOOD)]);
+    /** A usage store where only the given sessions are out of budget, answering late enough for the guesses to overlap. */
+    const cappedFor = (...sessions: string[]) => {
+      const out = sessions.map((id) => callerKeys({ headers: { "x-pulse-session": id }, socket: {} } as never, new Date("2026-10-21T10:00:00Z")).session);
+      return vi.fn(async (caller: UsageCaller) => {
+        await new Promise((r) => setTimeout(r, 20));
+        return out.includes(caller.session) ? { allowed: false, reason: "session_cap" } as const : { allowed: true } as const;
+      });
+    };
+
+    it("one visitor's cap refusal is not passed on to another who joined the same draft", async () => {
+      const { get, llm } = await start({ takeUsage: cappedFor("a") });
+      const a = get(GOOD, { "x-pulse-session": "a" });
+      await new Promise((r) => setTimeout(r, 5));
+      const b = get(GOOD, { "x-pulse-session": "b" });
+      expect((await a).status).toBe(429);
+      expect((await b).status).toBe(200);
+      expect(llm!.calls).toHaveLength(1);
+    });
+
+    it("answers 429 to both when both are out of budget, with nothing drafted", async () => {
+      const { get, llm } = await start({ takeUsage: cappedFor("a", "b") });
+      const [ra, rb] = await Promise.all([get(GOOD, { "x-pulse-session": "a" }), get(GOOD, { "x-pulse-session": "b" })]);
       expect([ra.status, rb.status]).toEqual([429, 429]);
-      expect(deps.takeUsage).toHaveBeenCalledTimes(1);
       expect(llm!.calls).toHaveLength(0);
     });
   });

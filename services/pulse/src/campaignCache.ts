@@ -44,3 +44,21 @@ export function createTtlCache<V>(opts: TtlCacheOptions): TtlCache<V> {
     size: () => entries.size,
   };
 }
+
+/** Runs `start` for the key, or joins the run already in progress, so that
+ *  overlapping identical requests share one draft and one usage slot. A failure
+ *  reaches everyone who joined. A refusal does not: it belongs to the caller who
+ *  started the run, so each of the others tries again (and again shares). The
+ *  entry is cleared before any joined caller resumes, so that retry never finds
+ *  the refused run. */
+export async function shareDraft<T>(inflight: Map<string, Promise<T>>, key: string, start: () => Promise<T>, refused: (result: T) => boolean): Promise<T> {
+  for (let pending = inflight.get(key); pending; pending = inflight.get(key)) {
+    const result = await pending;
+    if (!refused(result)) return result;
+  }
+  const mine = start();
+  inflight.set(key, mine);
+  const clear = () => { if (inflight.get(key) === mine) inflight.delete(key); };
+  mine.then(clear, clear);
+  return mine;
+}
