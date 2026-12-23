@@ -24,7 +24,7 @@ vi.mock('@/lib/ratings', async (importOriginal) => ({
   fetchRating: vi.fn().mockResolvedValue(null),
 }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isAuthenticated: false }) }));
-vi.mock('@/contexts/WatchlistContext', () => ({
+vi.mock('@/contexts/watchlist-context', () => ({
   useWatchlistContext: () => ({
     watched: [],
     opinions: {},

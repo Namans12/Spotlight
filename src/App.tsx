@@ -6,7 +6,6 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { queryClient } from '@/lib/queryClient';
 import { WatchlistProvider } from '@/contexts/WatchlistContext';
 import { WebMcpBridge } from '@/webmcp/WebMcpBridge';
-import { AutoGuestSession } from '@/webmcp/AutoGuestSession';
 import { AgentChat } from '@/webmcp/AgentChat';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAuth } from '@/components/auth/RequireAuth';
@@ -30,6 +29,7 @@ const PersonDetail = lazy(() => import('./routes/PersonDetail'));
 const Login = lazy(() => import('./routes/Login'));
 const Wrapped = lazy(() => import('./routes/Wrapped'));
 const Duel = lazy(() => import('./routes/Duel'));
+const Tonight = lazy(() => import('./routes/Tonight'));
 const ListLayout = lazy(() => import('./routes/list/ListLayout'));
 const Watchlist = lazy(() => import('./routes/list/Watchlist'));
 const WatchLater = lazy(() => import('./routes/list/WatchLater'));
@@ -49,7 +49,6 @@ const App = () => (
           <Toaster />
           <BrowserRouter>
             <SpotlightAgent />
-            <AutoGuestSession />
             {/* Boundary sits above Suspense so it catches a *rejected* lazy
                 import (a stale chunk after a deploy), which Suspense itself
                 rethrows rather than handles. */}
@@ -64,6 +63,7 @@ const App = () => (
                     <Route path="/search" element={<Search />} />
                     <Route path="/browse" element={<Browse />} />
                     <Route path="/duel" element={<Duel />} />
+                    <Route path="/tonight" element={<Tonight />} />
                     <Route path="/title/:type/:id" element={<TitleDetail />} />
                     <Route path="/title/:type/:id/connections" element={<TitleConnections />} />
                     <Route path="/person/:id" element={<PersonDetail />} />

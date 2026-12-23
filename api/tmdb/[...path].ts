@@ -85,6 +85,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         const { buckets, profile } = await tmdbRecommendationBuckets(type, id);
         body = scoreCandidates(buckets, {
           originId: id,
+          originMediaType: type,
           originLanguage: profile?.language,
           originGenreIds: profile?.genreIds,
           limit: 20,
@@ -115,7 +116,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         if (keys.length === 0) {
           body = {};
         } else {
-          const { providers, runtimes, genres, hadFailures } = await tmdbWatchProvidersBatch(keys);
+          const { providers, availability, watchLinks, runtimes, genres, hadFailures } = await tmdbWatchProvidersBatch(keys);
           // Wrapped rather than the bare providers map this used to return.
           // `runtimes` rides along for free — the batch already fetches each
           // title's full detail to read providers and discarded the rest, and
@@ -123,7 +124,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           // TMDB already sent. src/lib/providers.ts still accepts the old flat
           // shape, because a CDN entry cached before this deploy keeps being
           // served for up to an hour after it.
-          body = { providers, runtimes, genres };
+          body = { providers, availability, watchLinks, runtimes, genres, hadFailures };
           // A batch where any leg failed (TMDB 429/5xx, a timeout) must not get
           // the long cache lifetime the happy path does -- that would bake a
           // transient rate-limit hit in as "confirmed: nothing to watch this
@@ -156,6 +157,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         body = await tmdbDiscover({
           mediaType: type,
           genres: url.searchParams.get("genres") ?? undefined,
+          page: Math.max(1, Math.min(50, Number(url.searchParams.get("page")) || 1)),
+          language: url.searchParams.get("language") ?? undefined,
+          releasedOnly: url.searchParams.get("releasedOnly") === 'true',
           cast: url.searchParams.get("cast") ?? undefined,
           crew: url.searchParams.get("crew") ?? undefined,
         });
@@ -171,12 +175,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.statusCode = 200;
     res.setHeader("Cache-Control", cacheControl);
     res.end(JSON.stringify(body));
-  } catch (err) {
-    console.error("[tmdb] proxy request failed", err);
+  } catch {
+    // Upstream exceptions may contain credential-bearing request URLs.
+    console.error("[tmdb] proxy request failed");
     res.statusCode = 500;
     res.setHeader("Cache-Control", "no-store");
-    // Generic message to the client — the real error is logged server-side,
-    // never shipped to the browser.
+    // Keep both the client response and server log free of upstream URLs.
     res.end(JSON.stringify({ error: "could not reach TMDB" }));
   }
 }

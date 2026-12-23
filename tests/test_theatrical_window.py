@@ -9,6 +9,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import sync_calendar_tmdb as sync  # noqa: E402
+import lib_relations  # noqa: E402
+import pytest  # noqa: E402
+import requests  # noqa: E402
 
 
 class FakeResponse:
@@ -28,6 +31,17 @@ class FakeSession:
 
     def get(self, url, params=None, timeout=None):
         return FakeResponse(self._payload)
+
+
+def test_tmdb_failure_does_not_expose_credentials_in_exception():
+    class FailedSession:
+        def get(self, *args, **kwargs):
+            raise requests.ConnectionError('request failed: https://example.invalid/?api_key=secret-value')
+    with pytest.raises(lib_relations.TmdbUnavailable) as caught:
+        lib_relations.tmdb_get(FailedSession(), '/movie/1', 'secret-value', attempts=1)
+    assert 'secret-value' not in str(caught.value)
+    assert 'ConnectionError' in str(caught.value)
+    assert caught.value.__cause__ is None
 
 
 def release_dates(production_country=None, **by_country):
@@ -80,23 +94,23 @@ def test_a_faster_foreign_rollout_is_not_mistaken_for_the_origin():
     assert got == ("2026-08-25", "US", "2026-08-21"), "France must never appear as the origin"
 
 
-def test_no_india_date_falls_back_to_the_production_countrys_date_no_bracket():
+def test_foreign_origin_is_not_an_india_date():
     """Nothing to show in parentheses when the shown date IS the origin date."""
     got = window(release_dates(production_country="US", US=["2026-07-23"], GB=["2026-07-30"]))
-    assert got == ("2026-07-23", None, None)
+    assert got == (None, None, None)
 
 
-def test_no_india_date_and_no_production_country_date_uses_any_available_date():
+def test_other_foreign_date_is_not_an_india_date():
     """The production country itself has nothing recorded, but another
     territory does — showing that beats showing nothing."""
     got = window(release_dates(production_country="US", GB=["2026-07-30"]))
-    assert got == ("2026-07-30", None, None)
+    assert got == (None, None, None)
 
 
-def test_no_release_dates_data_at_all_uses_the_discover_fallback():
+def test_missing_release_dates_do_not_use_discover_fallback():
     """A detail-call data gap must not drop a movie discover already found."""
     got = window({"release_dates": {"results": []}, "production_countries": []}, fallback="2026-08-21")
-    assert got == ("2026-08-21", None, None)
+    assert got == (None, None, None)
 
 
 def test_no_data_and_no_fallback_yields_nothing():
@@ -127,3 +141,16 @@ def test_type_1_premiere_dates_are_ignored():
 def test_missing_production_countries_field_never_crashes():
     got = window(release_dates(production_country=None, IN=["2026-08-21"]))
     assert got == ("2026-08-21", None, None)
+
+
+def test_regional_language_discovery_expands_without_changing_regional_filters(monkeypatch):
+    calls = []
+    def fake(_s, _key, path, params, max_pages=sync.MAX_PAGES):
+        calls.append((path, params, max_pages))
+        return [{'id': 1}] if 'with_original_language' not in params else [{'id': 1}, {'id': 2}]
+    monkeypatch.setattr(sync, 'discover', fake)
+    base = {'region': 'IN', 'with_release_type': '2|3', 'release_date.gte': '2026-11-01'}
+    assert [row['id'] for row in sync.discover_theatrical_candidates(None, 'key', base, ['te', 'te'])] == [1, 2]
+    assert len(calls) == 2
+    assert calls[1][1] == {**base, 'with_original_language': 'te'}
+    assert calls[1][2] == 1

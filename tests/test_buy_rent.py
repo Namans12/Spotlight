@@ -47,11 +47,18 @@ def test_rent_buy_names_are_still_canonicalized():
     assert rb.rent_buy_providers(details, "IN") == ("Amazon Prime (Buy/Rent)",)
 
 
-def test_resolve_prefers_subscription_over_buy_rent():
-    """A title with BOTH a subscription tier and a rent/buy tier is on the
-    service — the rent/buy tag would misleadingly downgrade it."""
+def test_resolve_keeps_subscription_and_distinct_buy_rent_offers():
+    """Keep both types without labelling a paid store as a subscription."""
     details = watch_providers(flatrate=("Netflix",), buy=("Apple TV+",))
-    assert rb.resolve_providers(details, "IN") == ("Netflix",)
+    assert rb.resolve_providers(details, "IN") == ("Netflix", "Apple TV+ (Buy/Rent)")
+
+
+def test_resolve_keeps_distinct_offer_types_for_the_same_service():
+    details = watch_providers(flatrate=("Amazon Prime",), rent=("Amazon Prime",))
+    assert rb.resolve_providers(details, "IN") == ("Amazon Prime", "Amazon Prime (Buy/Rent)")
+    assert rb.regional_provider_types(details, "IN") == {
+        "Amazon Prime": ["subscription"], "Amazon Prime (Buy/Rent)": ["rent"],
+    }
 
 
 def test_resolve_falls_back_to_buy_rent_before_network_guess():
@@ -90,10 +97,7 @@ def test_still_falls_through_to_platform_tba_when_truly_unknown():
 
 
 # --------------------------------------------------------------------------
-# Cross-region fallback — the step that actually resolves Toy Story 5.
-# TMDB's India provider data is thin while its US/UK data is rich: Toy Story 5
-# carries rent/buy entries in 36 territories and none in India, so a
-# region-only lookup reported nothing for a film that was plainly available.
+# A listing in another territory cannot establish availability in India.
 # --------------------------------------------------------------------------
 
 def multi_region(regions: dict):
@@ -109,18 +113,14 @@ def multi_region(regions: dict):
     }
 
 
-def test_toy_story_5_shape_resolves_from_other_territories():
+def test_foreign_purchase_does_not_establish_india_availability():
     """No India data at all; rent/buy in US, GB, AU."""
     details = multi_region({
         "US": {"rent": ["Amazon Video", "Apple TV Store", "Google Play Movies"]},
         "GB": {"rent": ["Apple TV Store", "Rakuten TV"]},
         "AU": {"rent": ["Apple TV Store"]},
     })
-    got = rb.resolve_providers(details, "IN")
-    assert got, "must not come back empty when 3 territories list it"
-    assert all(g.endswith(" (Buy/Rent)") for g in got), got
-    # Apple TV Store is in all three territories, so it ranks first.
-    assert got[0].startswith("Apple TV"), got
+    assert rb.resolve_providers(details, "IN") == ()
 
 
 def test_own_region_subscription_still_wins_over_foreign_data():
@@ -140,19 +140,19 @@ def test_own_region_buy_rent_wins_over_foreign_subscription():
     assert rb.resolve_providers(details, "IN") == ("Amazon Prime (Buy/Rent)",)
 
 
-def test_foreign_subscription_beats_foreign_purchase():
+def test_foreign_listings_are_not_reported_in_india():
     details = multi_region({
         "US": {"flatrate": ["Hulu"]},
         "GB": {"rent": ["Sky Store"]},
     })
-    assert rb.resolve_providers(details, "IN") == ("Hulu",)
+    assert rb.resolve_providers(details, "IN") == ()
 
 
-def test_provider_list_is_capped():
+def test_provider_list_preserves_all_regional_listings():
     details = multi_region({
-        "US": {"flatrate": ["Netflix", "Hulu", "Peacock", "Paramount+", "HBO Max"]},
+        "IN": {"flatrate": ["Netflix", "Hulu", "Peacock", "Paramount+", "HBO Max"]},
     })
-    assert len(rb.resolve_providers(details, "IN")) <= rb.MAX_PROVIDERS
+    assert len(rb.resolve_providers(details, "IN")) == 5
 
 
 def test_purchase_with_no_usable_store_name_falls_back_to_generic_label():

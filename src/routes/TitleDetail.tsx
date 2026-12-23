@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchTitleDetail, titleDetailToMovie } from '@/lib/tmdbDetail';
 import { useAuth } from '@/hooks/useAuth';
-import { useWatchlistContext } from '@/contexts/WatchlistContext';
+import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { ActionButton } from '@/components/watchlist/ActionButton';
 import { WatchedToggle } from '@/components/watchlist/WatchedToggle';
 import { TasteThumbs } from '@/components/watchlist/TasteThumbs';
@@ -26,6 +26,7 @@ import { LocationsPanel } from '@/components/title/LocationsPanel';
 import { PlanNightCard } from '@/components/title/PlanNightCard';
 import { SeasonProgress } from '@/components/title/SeasonProgress';
 import { TrailerCard } from '@/components/title/TrailerCard';
+import { WatchNightIdeas } from '@/components/title/WatchNightIdeas';
 import {
   ArrowLeft,
   Star,
@@ -300,17 +301,13 @@ export default function TitleDetail() {
         </div>
       )}
 
-      {data.providers.length > 0 && (
-        <div className="px-1">
-          {/* Not "Streaming on" — resolveProviders' fallback tiers (see
-              lib/tmdbProxy.ts) can return purchase-only entries tagged
-              "(Buy/Rent)", or a bare "Buy/Rent" when no store name survived
-              normalization. "Streaming on Buy/Rent" would be a label that's
-              simply false; "Where to watch" is accurate for every tier. */}
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">Where to watch</p>
-          <p className="text-sm text-accent font-medium">{data.providers.join(', ')}</p>
-        </div>
-      )}
+      <div className="px-1">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">Where to watch in India</p>
+        <p className="text-sm text-accent font-medium">{data.availability === undefined
+          ? data.providers.length ? data.providers.join(' · ') : 'Availability unknown'
+          : data.availability.length ? [...new Set(data.availability.map(offer => `${offer.provider}${offer.type === 'rent' ? ' · Rent' : offer.type === 'buy' ? ' · Buy' : ''}`))].join(' · ') : 'Availability unknown'}</p>
+        <p className="mt-1 text-xs text-muted-foreground">Watch options by JustWatch.{data.watchUrl && <> <a href={data.watchUrl} target="_blank" rel="noopener noreferrer" className="underline">Check watch options</a></>}</p>
+      </div>
 
       {data.tagline && (
         <p className="px-1 text-sm italic text-muted-foreground">&ldquo;{data.tagline}&rdquo;</p>
@@ -414,6 +411,7 @@ export default function TitleDetail() {
 
       <FactsPanel detail={data} />
 
+      <WatchNightIdeas key={`ideas:${mediaType}:${tmdbId}`} mediaType={mediaType} id={tmdbId} title={data.title} />
       {/* Release Pulse extras: both render nothing unless the Pulse service is
           configured, and the first renders nothing when it has no record. */}
       <LocationsPanel mediaType={mediaType} tmdbId={tmdbId} />

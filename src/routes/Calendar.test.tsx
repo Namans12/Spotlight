@@ -17,6 +17,8 @@ vi.mock('@/lib/seasons', () => ({
   seasonsKey: (tmdbId: number) => `tv:${tmdbId}`,
 }));
 import { fetchSeasonsBatch } from '@/lib/seasons';
+vi.mock('@/lib/providers', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/providers')>(), fetchProvidersBatch: vi.fn() }));
+import { fetchProvidersBatch } from '@/lib/providers';
 
 function entry(overrides: Partial<CalendarEntryDTO>): CalendarEntryDTO {
   return {
@@ -27,6 +29,8 @@ function entry(overrides: Partial<CalendarEntryDTO>): CalendarEntryDTO {
     kind: 'theatrical',
     isTheatrical: true,
     platform: null,
+    platforms: [],
+    region: "IN",
     tmdbId: 1,
     posterUrl: null,
     rating: null,
@@ -61,6 +65,14 @@ beforeEach(() => {
 });
 
 describe('Calendar language display and filter', () => {
+  it('shows unconfirmed release types separately from cinema releases', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'Unconfirmed film', kind: 'unknown', isTheatrical: false, region: null })] });
+    renderCalendar();
+    expect(await screen.findByText('Unconfirmed film')).toBeInTheDocument();
+    expect(screen.getByText(/Release type unknown/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'In Cinemas' }));
+    expect(screen.queryByText('Unconfirmed film')).not.toBeInTheDocument();
+  });
   const entries = [
     entry({ title: 'Judaa', language: 'pa', tmdbId: 1 }),
     entry({ title: 'Brahmakamala', language: 'kn', tmdbId: 2 }),
@@ -223,5 +235,97 @@ describe('Calendar release-kind tabs', () => {
     await user.click(screen.getByRole('tab', { name: /in cinemas/i }));
     await waitFor(() => expect(screen.queryByText('A Streaming Release')).not.toBeInTheDocument());
     expect(screen.getByText('A Cinema Release')).toBeInTheDocument();
+  });
+});
+
+describe('Calendar event details', () => {
+  it('shows each independent corroboration with its own source and check time', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'Corroborated event',
+      dateCorroboration: { message: 'Identity reviewed.', source: 'Editorial', sourceUrl: 'https://example.com/editorial', checkedAt: '2026-08-01' },
+      additionalCorroborations: [{ message: 'Cinema date announced.', source: 'Cinema', sourceUrl: 'https://example.com/cinema', checkedAt: '2026-08-02' },
+        { message: 'Untrusted review.', source: 'Untrusted review source', sourceUrl: 'javascript:alert(1)', checkedAt: '2026-08-03' }] })] });
+    renderCalendar();
+    expect(await screen.findByText(/Cinema date announced/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Cinema' })).toHaveAttribute('href', 'https://example.com/cinema');
+    expect(screen.getByText(/Checked 2026-08-02/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Untrusted review source' })).not.toBeInTheDocument();
+  });
+  it('warns when a source review is stale', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'Old review', reviewFreshness: 'stale' })] });
+    renderCalendar();
+    expect(await screen.findByText('Source review may be stale; check the linked source.')).toBeInTheDocument();
+  });
+  it('displays the scope and source of a corroborated theatrical date', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({
+      title: 'Reviewed release', region: null, dateCorroboration: { message: 'North American schedule; local date unconfirmed.',
+        source: 'Cinema United', sourceUrl: 'https://cinemaunited.org/release-calendar/', checkedAt: '2026-11-10' },
+    })] });
+    renderCalendar();
+    expect(await screen.findByText(/North American schedule; local date unconfirmed/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Cinema United' })).toHaveAttribute('href', 'https://cinemaunited.org/release-calendar/');
+    expect(screen.getByText(/Region: unknown/)).toBeInTheDocument();
+  });
+  it('shows additional merged sources and does not link unsafe URLs', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'Multiple sources',
+      additionalSources: [{ source: 'TMDB', sourceUrl: 'https://www.themoviedb.org/movie/1', observedAt: '2026-08-01T00:00:00Z' },
+        { source: 'Untrusted', sourceUrl: 'javascript:alert(1)', observedAt: null }] })] });
+    renderCalendar();
+    expect(await screen.findByRole('link', { name: 'TMDB' })).toHaveAttribute('href', 'https://www.themoviedb.org/movie/1');
+    expect(screen.getByText(/Additional source: Untrusted/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Untrusted' })).not.toBeInTheDocument();
+  });
+  it('shows linked editorial review and preserves regional uncertainty', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({
+      title: 'Reviewed film', region: null, dateConflict: { message: 'Date needs review', source: 'Studio',
+        sourceUrl: 'https://example.com/studio', checkedAt: '2026-11-10' },
+    })] });
+    renderCalendar();
+    expect(await screen.findByText(/Date needs review/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Studio' })).toHaveAttribute('href', 'https://example.com/studio');
+    expect(screen.getByText(/Region: unknown/)).toBeInTheDocument();
+  });
+
+  it('distinguishes an announced season premiere from the series first air date', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({
+      title: 'Reviewed show', mediaType: 'tv', kind: 'global_premiere', region: null,
+      seasonPremiere: { season: 3, coverage: 'Prime Video announced a premiere in over 240 countries and territories', source: 'Amazon', sourceUrl: 'https://example.com/announcement', checkedAt: '2026-11-10' },
+    })] });
+    renderCalendar();
+    expect(await screen.findByText('Season 3 premiere')).toBeInTheDocument();
+    expect(screen.getByText(/Local date and availability unknown/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Amazon' })).toHaveAttribute('href', 'https://example.com/announcement');
+  });
+  it('shows all providers and labels an unknown region', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({
+      title: 'Shared event', kind: 'streaming', isTheatrical: false,
+      platforms: ['Netflix', 'ZEE5'], platform: 'Netflix', region: null,
+    })] });
+    renderCalendar();
+    expect(await screen.findByText('Netflix, ZEE5')).toBeInTheDocument();
+    expect(screen.getByText(/Region: unknown/)).toBeInTheDocument();
+  });
+
+  it('checks current India offers without claiming a regional premiere or season', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({
+      title: 'Global show', mediaType: 'tv', kind: 'global_premiere', isTheatrical: false, region: null, tmdbId: 123,
+    })] });
+    vi.mocked(fetchProvidersBatch).mockResolvedValue({ providers: {}, runtimes: {}, genres: {},
+      availability: { 'tv:123': [{ provider: 'Netflix', type: 'subscription' }, { provider: 'Apple TV Store', type: 'rent' }] },
+      watchLinks: { 'tv:123': 'https://www.themoviedb.org/tv/123-show/watch?locale=IN' } });
+    const user = userEvent.setup(); renderCalendar();
+    await user.click(await screen.findByRole('button', { name: 'Check current India availability' }));
+    expect(await screen.findByText(/Currently reported in India: Netflix \(subscription\).*Apple TV Store \(rent\)/)).toBeInTheDocument();
+    expect(screen.getByText(/do not confirm this date or a specific season/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open TMDB watch options' })).toHaveAttribute('href', 'https://www.themoviedb.org/tv/123-show/watch?locale=IN');
+  });
+
+  it('does not turn a missing provider response into unavailability', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({
+      title: 'Unknown show', mediaType: 'tv', kind: 'global_premiere', isTheatrical: false, region: null, tmdbId: 123,
+    })] });
+    vi.mocked(fetchProvidersBatch).mockResolvedValue({ providers: {}, runtimes: {}, genres: {}, availability: {} });
+    const user = userEvent.setup(); renderCalendar();
+    await user.click(await screen.findByRole('button', { name: 'Check current India availability' }));
+    expect(await screen.findByText(/Could not check listings; availability is unknown/)).toBeInTheDocument();
   });
 });

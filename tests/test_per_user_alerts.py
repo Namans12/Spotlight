@@ -30,6 +30,8 @@ class FakeItem:
         self.media_type = media_type
         self.title = title
         self.providers = providers
+        self.release_date = "2026-09-02"
+        self.evidence = releasebot.ReleaseEvidence("IN", "tmdb_regional_digital", "tmdb_regional_availability", "2026-09-02T08:00:00+00:00", "day", "digital", f"https://www.themoviedb.org/{media_type}/{tmdb_id}")
 
 
 class FakeCursor:
@@ -41,10 +43,18 @@ class FakeCursor:
         self._already_sent = already_sent
         self._result: list[tuple] = []
         self.inserts: list[tuple] = []
+        self.disabled_users: set[int] = set()
+        self.removed_titles: set[tuple] = set()
 
     def execute(self, sql: str, params: tuple = ()):  # noqa: D102
         text = " ".join(sql.split())
-        if text.startswith("SELECT u.id, u.email"):
+        if text.startswith("SELECT pg_advisory_xact_lock"):
+            self._result = [(None,)]
+        elif text.startswith("SELECT 1 FROM users WHERE"):
+            self._result = [] if params[0] in self.disabled_users else [(1,)]
+        elif text.startswith("SELECT 1 FROM watchlist_items WHERE"):
+            self._result = [] if params in self.removed_titles else [(1,)]
+        elif text.startswith("SELECT u.id, u.email"):
             self._result = list(self._watchlist_rows)
         elif text.startswith("SELECT 1 FROM sent_notifications"):
             tmdb_id, media_type, user_id = params
@@ -82,7 +92,7 @@ class FakeConn:
 
 
 def digest_with(*items: FakeItem) -> dict:
-    return {"out_now": {"sections": {"hindi": list(items)}}}
+    return {"region": "IN", "generated_at": "2026-09-02T14:00:00+05:30", "out_now": {"start": "2026-09-02", "end": "2026-09-03", "sections": {"hindi": list(items)}}}
 
 
 DUNE = FakeItem(693134, "movie", "Dune: Part Two", ["Netflix"])
@@ -114,6 +124,17 @@ def test_groups_matches_per_account():
     by_user = {e["user_id"]: e for e in result}
     assert sorted(m["title"] for m in by_user[7]["matches"]) == ["Dune: Part Two", "John Wick: Chapter 4"]
     assert [m["title"] for m in by_user[9]["matches"]] == ["John Wick: Chapter 4"]
+
+
+def test_account_alert_combines_verified_providers_without_unverified_leaks():
+    first = FakeItem(1, 'movie', 'Film', ['Netflix'])
+    second = FakeItem(1, 'movie', 'Film', ['Prime Video', 'Netflix'])
+    unverified = FakeItem(1, 'movie', 'Film', ['Unverified'])
+    unverified.evidence = None
+    cursor = FakeCursor([(7, 'a@example.com', 'Ada', 1, 'movie')], set())
+    [result] = releasebot.find_watchlist_matches_by_user(digest_with(first, second, unverified), FakeConn(cursor))
+    assert len(result['matches']) == 1
+    assert result['matches'][0]['providers'] == ['Netflix', 'Prime Video']
 
 
 def test_ignores_saved_titles_that_did_not_drop():
@@ -157,6 +178,26 @@ def test_one_email_per_account_not_one_per_title():
     assert body.startswith("Hi Ada,")
     # A title with no known provider still reads as a sentence.
     assert "a streaming platform" in body
+
+
+def test_does_not_send_if_account_opted_out_after_matching():
+    cursor = FakeCursor([], set())
+    cursor.disabled_users.add(7)
+    entries = [{"user_id": 7, "email": "a@example.com", "display_name": "Ada",
+                "matches": [{"tmdb_id": 1, "media_type": "movie", "title": "Film", "providers": ["Netflix"]}]}]
+    sent = []
+    assert releasebot.send_user_watchlist_alerts(entries, FakeConn(cursor), lambda *args: sent.append(args)) == (0, 0)
+    assert sent == [] and cursor.inserts == []
+
+
+def test_does_not_send_if_title_removed_or_marked_watched_after_matching():
+    cursor = FakeCursor([], set())
+    cursor.removed_titles.add((7, 1, 'movie'))
+    entries = [{"user_id": 7, "email": "a@example.com", "display_name": "Ada",
+                "matches": [{"tmdb_id": 1, "media_type": "movie", "title": "Film", "providers": ["Netflix"]}]}]
+    sent = []
+    assert releasebot.send_user_watchlist_alerts(entries, FakeConn(cursor), lambda *args: sent.append(args)) == (0, 0)
+    assert sent == [] and cursor.inserts == []
 
 
 def test_never_repeats_a_title_to_the_same_account():

@@ -1,4 +1,5 @@
-import { normalizePlatforms, STREAMING_NETWORKS } from "../shared/platforms.js";
+import type { ProviderOffer, AvailabilityType } from "../shared/types/availability.js";
+import { normalizePlatform, normalizePlatforms } from "../shared/platforms.js";
 import { sortByRelease, type CollectionPart } from "../shared/collectionShapes.js";
 import type { CandidateBucket } from "./recommendations.js";
 
@@ -19,37 +20,57 @@ const GENERIC_BUY_RENT = "Buy/Rent";
 // A title can be purchasable in 30+ territories; listing every store is noise.
 const MAX_PROVIDERS = 3;
 
+interface TmdbProviderRegion {
+  link?: unknown;
+  [bucket: string]: unknown;
+}
+interface TmdbProviderDetails {
+  'watch/providers'?: { results?: Record<string, TmdbProviderRegion | undefined> };
+  [key: string]: unknown;
+}
+
+interface TmdbResultRow {
+  id: number;
+  title?: string;
+  name?: string;
+  media_type?: string;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  overview?: string;
+  release_date?: string;
+  first_air_date?: string;
+  vote_average?: number;
+  original_language?: string;
+  genre_ids?: unknown;
+  vote_count?: unknown;
+}
+
+function regionEntries(details: TmdbProviderDetails | null | undefined, region: string, bucket: string): unknown[] {
+  const entries = details?.['watch/providers']?.results?.[region]?.[bucket];
+  return Array.isArray(entries) ? entries : [];
+}
+
+function providerName(entry: unknown): string {
+  if (!entry || typeof entry !== 'object') return '';
+  const name = (entry as Record<string, unknown>).provider_name;
+  return typeof name === 'string' ? name : '';
+}
+
 /** One entry per listing, empty string included. A nameless purchase-bucket
  * entry is kept deliberately: "there is a listing here but we cannot name the
  * store" still means the title is buyable. `normalizePlatforms` drops blanks
  * before anything reaches the UI, so this never yields a phantom platform. */
-function namesInRegion(details: any, region: string, buckets: readonly string[]): string[] {
-  const payload = details?.["watch/providers"]?.results?.[region] ?? {};
+function namesInRegion(details: TmdbProviderDetails | null | undefined, region: string, buckets: readonly string[]): string[] {
   const names: string[] = [];
   for (const bucket of buckets) {
-    for (const entry of payload[bucket] ?? []) {
-      names.push(entry?.provider_name ?? "");
+    for (const entry of regionEntries(details, region, bucket)) {
+      names.push(providerName(entry));
     }
   }
   return names;
 }
 
-/** Provider names from every territory, most widely-carried first — a store
- * listed in 30 countries is a better one-line answer than one listed in a
- * single small market. */
-function namesAnyRegion(details: any, buckets: readonly string[]): string[] {
-  const results = details?.["watch/providers"]?.results ?? {};
-  const counts = new Map<string, number>();
-  for (const region of Object.keys(results)) {
-    // A store listed in both rent and buy for one region still counts once.
-    for (const name of new Set(namesInRegion(details, region, buckets))) {
-      counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
-  }
-  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
-}
-
-function flatrateProviders(details: any, region: string): string[] {
+function flatrateProviders(details: TmdbProviderDetails | null | undefined, region: string): string[] {
   return normalizePlatforms(namesInRegion(details, region, AVAILABILITY_BUCKETS));
 }
 
@@ -64,41 +85,31 @@ function tagBuyRent(names: string[]): string[] {
   return names.length > 0 ? [GENERIC_BUY_RENT] : [];
 }
 
-function rentBuyProviders(details: any, region: string): string[] {
+function rentBuyProviders(details: TmdbProviderDetails | null | undefined, region: string): string[] {
   return tagBuyRent(namesInRegion(details, region, PURCHASE_BUCKETS));
 }
 
-/** Best available answer to "where can I watch this?", widest-relevance first.
- *
- * The order encodes a preference, not a guess: a subscription in the reader's
- * own region is the most useful answer, and a store in some other territory is
- * the least — but all of them beat showing nothing. The cross-region steps
- * exist because TMDB's India provider data is thin while its US/UK data is
- * rich: a title can carry rent/buy entries in 30+ territories and none in
- * India, so a region-only lookup would report nothing for a title that's
- * plainly available. Mirrors resolve_providers in releasebot.py, the same
- * fallback chain already proven on the release calendar. */
-export function resolveProviders(details: any, region: string): string[] {
+/** Only listings explicitly observed in the requested region qualify. */
+export function resolveProviders(details: TmdbProviderDetails | null | undefined, region: string): string[] {
   const subs = flatrateProviders(details, region);
-  if (subs.length > 0) return subs.slice(0, MAX_PROVIDERS);
+  return subs.length > 0 ? subs.slice(0, MAX_PROVIDERS) : rentBuyProviders(details, region);
+}
 
-  const purchase = rentBuyProviders(details, region);
-  if (purchase.length > 0) return purchase;
-
-  const subsAnywhere = normalizePlatforms(namesAnyRegion(details, AVAILABILITY_BUCKETS));
-  if (subsAnywhere.length > 0) return subsAnywhere.slice(0, MAX_PROVIDERS);
-
-  const purchaseAnywhere = tagBuyRent(namesAnyRegion(details, PURCHASE_BUCKETS));
-  if (purchaseAnywhere.length > 0) return purchaseAnywhere;
-
-  // No availability recorded anywhere. The network that made it is the last
-  // real signal — a brand-new title often has one before it has providers.
-  // Movies carry no `networks` field at all, so this tier is TV-only in practice.
-  const networks = normalizePlatforms((details?.networks ?? []).map((n: any) => n?.name ?? ""));
-  const fromNetwork = networks.filter((n) => STREAMING_NETWORKS.has(n));
-  if (fromNetwork.length > 0) return fromNetwork.slice(0, MAX_PROVIDERS);
-
-  return [];
+/** Preserve each local offer and monetization type independently. */
+export function resolveProviderOffers(details: TmdbProviderDetails | null | undefined, region: string): ProviderOffer[] {
+  const buckets: [string, AvailabilityType][] = [
+    ["flatrate", "subscription"], ["free", "free"], ["ads", "ads"], ["rent", "rent"], ["buy", "buy"],
+  ];
+  const offers: ProviderOffer[] = [];
+  const seen = new Set<string>();
+  for (const [bucket, type] of buckets) {
+    for (const entry of regionEntries(details, region, bucket)) {
+      const provider = normalizePlatform(providerName(entry));
+      const key = `${provider}:${type}`;
+      if (provider && !seen.has(key)) { seen.add(key); offers.push({ provider, type }); }
+    }
+  }
+  return offers;
 }
 
 export interface TmdbMovieResult {
@@ -119,10 +130,10 @@ export interface TmdbMovieResult {
   voteCount?: number;
 }
 
-function mapResult(r: any, mediaType?: string): TmdbMovieResult {
+function mapResult(r: TmdbResultRow, mediaType?: string): TmdbMovieResult {
   return {
     id: r.id,
-    title: r.title || r.name,
+    title: r.title || r.name || "",
     mediaType: (mediaType || r.media_type || (r.title ? "movie" : "tv")) as "movie" | "tv",
     posterPath: r.poster_path ?? null,
     backdropPath: r.backdrop_path ?? null,
@@ -148,9 +159,9 @@ export async function tmdbSearchMulti(query: string): Promise<TmdbMovieResult[]>
   if (!res.ok) throw new Error(`TMDB search failed: ${res.status}`);
   const data = await res.json();
   return (data.results ?? [])
-    .filter((r: any) => r.media_type === "movie" || r.media_type === "tv")
+    .filter((r: TmdbResultRow) => r.media_type === "movie" || r.media_type === "tv")
     .slice(0, 20)
-    .map((r: any) => mapResult(r));
+    .map((r: TmdbResultRow) => mapResult(r));
 }
 
 export async function tmdbTrending(): Promise<TmdbMovieResult[]> {
@@ -159,9 +170,9 @@ export async function tmdbTrending(): Promise<TmdbMovieResult[]> {
   if (!res.ok) throw new Error(`TMDB trending failed: ${res.status}`);
   const data = await res.json();
   return (data.results ?? [])
-    .filter((r: any) => r.media_type === "movie" || r.media_type === "tv")
+    .filter((r: TmdbResultRow) => r.media_type === "movie" || r.media_type === "tv")
     .slice(0, 20)
-    .map((r: any) => mapResult(r));
+    .map((r: TmdbResultRow) => mapResult(r));
 }
 
 export async function tmdbPopularMovies(): Promise<TmdbMovieResult[]> {
@@ -169,7 +180,7 @@ export async function tmdbPopularMovies(): Promise<TmdbMovieResult[]> {
   const res = await fetchWithRetry(url);
   if (!res.ok) throw new Error(`TMDB popular movies failed: ${res.status}`);
   const data = await res.json();
-  return (data.results ?? []).slice(0, 10).map((r: any) => mapResult(r, "movie"));
+  return (data.results ?? []).slice(0, 10).map((r: TmdbResultRow) => mapResult(r, "movie"));
 }
 
 export async function tmdbPopularTV(): Promise<TmdbMovieResult[]> {
@@ -177,7 +188,7 @@ export async function tmdbPopularTV(): Promise<TmdbMovieResult[]> {
   const res = await fetchWithRetry(url);
   if (!res.ok) throw new Error(`TMDB popular TV failed: ${res.status}`);
   const data = await res.json();
-  return (data.results ?? []).slice(0, 10).map((r: any) => mapResult(r, "tv"));
+  return (data.results ?? []).slice(0, 10).map((r: TmdbResultRow) => mapResult(r, "tv"));
 }
 
 async function tmdbList(path: string, mediaType?: "movie" | "tv"): Promise<TmdbMovieResult[]> {
@@ -186,9 +197,9 @@ async function tmdbList(path: string, mediaType?: "movie" | "tv"): Promise<TmdbM
   if (!res.ok) throw new Error(`TMDB request failed: ${res.status}`);
   const data = await res.json();
   return (data.results ?? [])
-    .filter((r: any) => mediaType || r.media_type === "movie" || r.media_type === "tv")
+    .filter((r: TmdbResultRow) => mediaType || r.media_type === "movie" || r.media_type === "tv")
     .slice(0, 20)
-    .map((r: any) => mapResult(r, mediaType));
+    .map((r: TmdbResultRow) => mapResult(r, mediaType));
 }
 
 /** TMDB's own "recommendations" — behaviour-derived, generally stronger than /similar. */
@@ -294,8 +305,8 @@ export async function tmdbCollectionParts(
   const collection = await collectionRes.json();
 
   const parts: CollectionPart[] = (collection?.parts ?? [])
-    .filter((p: any) => typeof p?.id === "number")
-    .map((p: any) => ({
+    .filter((p: TmdbResultRow) => typeof p?.id === "number")
+    .map((p: TmdbResultRow) => ({
       id: p.id,
       title: p.title || "Untitled",
       posterPath: p.poster_path ?? null,
@@ -495,9 +506,12 @@ export interface DiscoverParams {
   genres?: string;
   cast?: string;
   crew?: string;
+  page?: number;
+  language?: string;
+  releasedOnly?: boolean;
 }
 
-export async function tmdbDiscover({ mediaType, genres, cast, crew }: DiscoverParams): Promise<TmdbMovieResult[]> {
+export async function tmdbDiscover({ mediaType, genres, cast, crew, page, language, releasedOnly }: DiscoverParams): Promise<TmdbMovieResult[]> {
   // /discover/tv has no person filter at all. with_cast and with_crew are
   // movie-only, and with_people — which this used to fall back to — is not a
   // /discover/tv parameter either: TMDB accepts it, ignores it, and answers
@@ -516,6 +530,11 @@ export async function tmdbDiscover({ mediaType, genres, cast, crew }: DiscoverPa
   }
 
   const qs = new URLSearchParams({ sort_by: "popularity.desc", include_adult: "false" });
+  if (page) qs.set("page", String(Math.max(1, Math.min(50, Math.floor(page)))));
+  if (language && /^[a-z]{2}$/.test(language)) qs.set("with_original_language", language);
+  if (releasedOnly) {
+    qs.set(mediaType === 'movie' ? 'primary_release_date.lte' : 'first_air_date.lte', new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
+  }
   if (genres) qs.set("with_genres", genres);
   if (cast) qs.set("with_cast", cast);
   if (crew) qs.set("with_crew", crew);
@@ -545,6 +564,8 @@ export interface TitleDetailResult {
   /** Needed by /discover, which filters on ids rather than names. */
   genreIds: number[];
   providers: string[];
+  availability: ProviderOffer[];
+  watchUrl: string | null;
   tmdbUrl: string;
   originalLanguage: string;
   /** TV only; null for movies and for a show TMDB has no season count for.
@@ -719,9 +740,11 @@ export async function tmdbDetail(mediaType: "movie" | "tv", id: number, region =
     releaseDate: r.release_date || r.first_air_date || "",
     rating: r.vote_average || null,
     runtime: mediaType === "movie" ? r.runtime ?? null : r.episode_run_time?.[0] ?? null,
-    genres: (r.genres ?? []).map((g: any) => g.name),
-    genreIds: (r.genres ?? []).map((g: any) => g.id).filter((id: any) => typeof id === "number"),
+    genres: (r.genres ?? []).map((g: { name: string }) => g.name),
+    genreIds: (r.genres ?? []).map((g: { id: unknown }) => g.id).filter((id: unknown) => typeof id === "number"),
     providers,
+    availability: resolveProviderOffers(r, region),
+    watchUrl: regionalWatchLink(r, region, { mediaType, id }),
     tmdbUrl: `https://www.themoviedb.org/${path}/${id}`,
     originalLanguage: r.original_language || "",
     numberOfSeasons:
@@ -777,6 +800,8 @@ export type GenreMap = Record<string, string[]>;
 
 export interface ProviderBatchResult {
   providers: Record<string, string[]>;
+  availability: Record<string, ProviderOffer[]>;
+  watchLinks: Record<string, string>;
   /** Free: this batch already fetches each title's full detail payload to read
    *  its providers and discards the rest, and the runtime is in there. A
    *  separate lookup would double the request count to learn a number TMDB
@@ -795,6 +820,18 @@ export interface ProviderBatchResult {
   hadFailures: boolean;
 }
 
+/** Only forward the same title and territory's official TMDB watch link. */
+export function regionalWatchLink(details: TmdbProviderDetails | null | undefined, region: string, key: ProviderKey): string | null {
+  const raw = details?.['watch/providers']?.results?.[region]?.link;
+  if (typeof raw !== 'string') return null;
+  try {
+    const url = new URL(raw);
+    const path = new RegExp(`^/${key.mediaType}/${key.id}(?:-[^/]*)?/watch/?$`);
+    return url.origin === 'https://www.themoviedb.org' && !url.username && !url.password &&
+      path.test(url.pathname) && url.searchParams.get('locale')?.toUpperCase() === region.toUpperCase() ? url.href : null;
+  } catch { return null; }
+}
+
 /** Providers for many titles in one call. Every key gets its own TMDB fetch —
  * there is no bulk watch/providers endpoint — but they run in parallel and the
  * caller only makes one round trip, which is what keeps a grid of dozens of
@@ -802,7 +839,7 @@ export interface ProviderBatchResult {
  *
  * A failed key (a bad id, a transient TMDB error, a 429) is omitted from
  * `providers` entirely rather than mapped to `[]`. `[]` is a real, cacheable
- * answer -- "checked, nothing to watch it on" -- and a failure is not that; the
+ * answer -- no listings returned by this source -- and a failure is not that; the
  * client's `useProviders` already treats a missing key as "still unknown" the
  * same way it treats one that hasn't resolved yet, so nothing downstream reads
  * this any differently than before. What changes is the cache: see
@@ -837,11 +874,14 @@ export async function tmdbWatchProvidersBatch(
       const genres = (detail?.genres ?? [])
         .map((g: TmdbRow) => g?.name)
         .filter((name: unknown): name is string => typeof name === "string" && name.length > 0);
-      return { providers: resolveProviders(detail, region), runtime, genres };
+      return { providers: resolveProviders(detail, region), availability: resolveProviderOffers(detail, region),
+        watchLink: regionalWatchLink(detail, region, { mediaType, id }), runtime, genres };
     }),
   );
 
   const providers: Record<string, string[]> = {};
+  const availability: Record<string, ProviderOffer[]> = {};
+  const watchLinks: Record<string, string> = {};
   const runtimes: RuntimeMap = {};
   const genres: GenreMap = {};
   let hadFailures = false;
@@ -849,6 +889,8 @@ export async function tmdbWatchProvidersBatch(
     const result = results[i];
     if (result.status === "fulfilled") {
       providers[providerCacheKey(k)] = result.value.providers;
+      availability[providerCacheKey(k)] = result.value.availability;
+      if (result.value.watchLink) watchLinks[providerCacheKey(k)] = result.value.watchLink;
       if (result.value.runtime !== null) runtimes[providerCacheKey(k)] = result.value.runtime;
       if (result.value.genres.length > 0) genres[providerCacheKey(k)] = result.value.genres;
     } else {
@@ -863,7 +905,7 @@ export async function tmdbWatchProvidersBatch(
       `[tmdb] providers-batch truncated ${keys.length - trimmed.length} of ${keys.length} requested keys`,
     );
   }
-  return { providers, runtimes, genres, hadFailures };
+  return { providers, availability, watchLinks, runtimes, genres, hadFailures };
 }
 
 // ---------------------------------------------------------------------------

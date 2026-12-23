@@ -5,10 +5,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 vi.mock('@/lib/pulseApi', () => ({ pulseConfigured: vi.fn(() => true) }));
-vi.mock('@/lib/api', () => ({ fetchDigest: vi.fn(async () => ({ generated_at: null })) }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isAuthenticated: false }) }));
-vi.mock('@/contexts/WatchlistContext', () => ({
+vi.mock('@/contexts/watchlist-context', () => ({
   useWatchlistContext: () => ({ watchlist: [], watchLater: [], watched: [], customLists: [] }),
 }));
 import { pulseConfigured } from '@/lib/pulseApi';

@@ -6,13 +6,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PosterRow } from './PosterRow';
 import type { Movie } from '@/types/movie';
 
-vi.mock('@/contexts/WatchlistContext', async () => {
+vi.mock('@/contexts/watchlist-context', async () => {
   const { watchlistStub } = await import('@/test/watchlistStub');
   return { useWatchlistContext: () => watchlistStub };
 });
 import { watchlistStub, resetWatchlistStub } from '@/test/watchlistStub';
 
-vi.mock('@/lib/providers', () => ({
+vi.mock('@/lib/providers', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/providers')>(),
   fetchProvidersBatch: vi.fn(),
   providerKey: (mediaType: string, tmdbId: number) => `${mediaType}:${tmdbId}`,
 }));

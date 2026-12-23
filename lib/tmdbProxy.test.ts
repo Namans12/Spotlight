@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { classifyPlatform, splitPlatformField } from '../shared/platforms';
 
 // Same shape-free alias lib/tmdbProxy.ts uses for raw TMDB JSON: these
 // fixtures are deliberately partial payloads, not typed records.
@@ -6,11 +7,14 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 type TmdbRow = any;
 import {
   resolveProviders,
+  resolveProviderOffers,
+  regionalWatchLink,
   tmdbWatchProvidersBatch,
   providerCacheKey,
   tmdbCollectionParts,
   tmdbPerson,
   tmdbDetail,
+  tmdbDiscover,
 } from './tmdbProxy';
 
 function watchProvidersPayload(region: string, buckets: Record<string, { provider_name: string }[]>) {
@@ -32,6 +36,20 @@ afterEach(() => {
 });
 
 describe('resolveProviders', () => {
+  it('keeps a buy/rent label intact when parsing calendar provider fields', () => {
+    const field = 'Apple TV+ (Buy/Rent) / Netflix';
+    expect(splitPlatformField(field)).toEqual(['Apple TV+ (Buy/Rent)', 'Netflix']);
+    expect(classifyPlatform('Movie', 'Apple TV+ (Buy/Rent)')).toBe('streaming');
+  });
+  it('keeps add-on channels distinct from standalone subscriptions', () => {
+    const details = watchProvidersPayload('IN', { flatrate: [{ provider_name: 'MUBI Amazon Channel' }] });
+    expect(resolveProviders(details, 'IN')).toEqual(['MUBI Amazon Channel']);
+    expect(resolveProviderOffers(details, 'IN')).toEqual([{ provider: 'MUBI Amazon Channel', type: 'subscription' }]);
+    expect(classifyPlatform('Show', 'MUBI Amazon Channel')).toBe('streaming');
+    const ads = watchProvidersPayload('IN', { ads: [{ provider_name: 'MUBI Amazon Channel with Ads' }] });
+    expect(resolveProviderOffers(ads, 'IN')).toEqual([{ provider: 'MUBI Amazon Channel', type: 'ads' }]);
+    expect(classifyPlatform('Show', 'MUBI Amazon Channel with Ads')).toBe('streaming');
+  });
   it('prefers a local subscription over everything else', () => {
     const details = watchProvidersPayload('IN', {
       flatrate: [{ provider_name: 'Netflix' }],
@@ -53,12 +71,32 @@ describe('resolveProviders', () => {
     expect(resolveProviders(details, 'IN')).toEqual(['Buy/Rent']);
   });
 
+  it('does not infer local availability from foreign listings or networks', () => {
+    expect(resolveProviders({ ...watchProvidersPayload('US', { flatrate: [{ provider_name: 'Hulu' }] }), networks: [{ name: 'Netflix' }] }, 'IN')).toEqual([]);
+  });
+
   it('returns nothing when no tier has an answer', () => {
     expect(resolveProviders({}, 'IN')).toEqual([]);
+  });
+
+  it('ignores malformed regional buckets and provider names', () => {
+    const details = { 'watch/providers': { results: { IN: { flatrate: 'invalid', rent: [null, { provider_name: 3 }, { provider_name: 'Apple TV' }] } } } };
+    expect(resolveProviders(details, 'IN')).toEqual(['Apple TV+ (Buy/Rent)']);
+    expect(resolveProviderOffers(details, 'IN')).toEqual([{ provider: 'Apple TV+', type: 'rent' }]);
   });
 });
 
 describe('tmdbWatchProvidersBatch', () => {
+  it('returns the source-provided India watch link alongside regional offers', async () => {
+    const link = 'https://www.themoviedb.org/tv/123-a-show/watch?locale=IN';
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { 'watch/providers': { results: {
+      IN: { link, flatrate: [{ provider_name: 'Netflix' }] },
+      US: { link: 'https://www.themoviedb.org/tv/123-a-show/watch?locale=US' },
+    } } }));
+    const result = await tmdbWatchProvidersBatch([{ mediaType: 'tv', id: 123 }], 'IN');
+    expect(result.watchLinks['tv:123']).toBe(link);
+    expect(result.availability['tv:123']).toEqual([{ provider: 'Netflix', type: 'subscription' }]);
+  });
   it('resolves every key from a single fetch attempt each, with no retries', async () => {
     // Two keys: one succeeds immediately, one fails immediately. If a failed
     // leg were still going through fetchWithRetry's default 3 attempts, this
@@ -89,6 +127,7 @@ describe('tmdbWatchProvidersBatch', () => {
     // TMDB error reads as a permanent fact about the title.
     expect(result.providers).toEqual({});
     expect(Object.keys(result.providers)).not.toContain(providerCacheKey({ mediaType: 'movie', id: 1 }));
+    expect(result.availability['movie:1']).toBeUndefined();
     expect(result.hadFailures).toBe(true);
   });
 
@@ -331,6 +370,15 @@ describe('tmdbPerson', () => {
 // ---------------------------------------------------------------------------
 
 describe('tmdbDetail certification', () => {
+  it('returns separate local offer types and a title-matched watch link', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { id: 1, title: 'A Film',
+      'watch/providers': { results: { IN: { link: 'https://www.themoviedb.org/movie/1/watch?locale=IN',
+        flatrate: [{ provider_name: 'Netflix' }], rent: [{ provider_name: 'Netflix' }] },
+        US: { flatrate: [{ provider_name: 'Hulu' }] } } } }));
+    const detail = await tmdbDetail('movie', 1, 'IN');
+    expect(detail.availability).toEqual([{ provider: 'Netflix', type: 'subscription' }, { provider: 'Netflix', type: 'rent' }]);
+    expect(detail.watchUrl).toBe('https://www.themoviedb.org/movie/1/watch?locale=IN');
+  });
   function movieWithCertificates(results: TmdbRow[]) {
     return {
       id: 1,
@@ -546,4 +594,35 @@ describe('tmdbDetail trailer', () => {
     const detail = await tmdbDetail('movie', 1, 'IN');
     expect(detail.trailer).toBeNull();
   });
+});
+
+it('retains each regional subscription, free, ads, rent and purchase offer independently', () => {
+  const details = { 'watch/providers': { results: {
+    IN: { flatrate: [{ provider_name: 'Netflix' }], rent: [{ provider_name: 'Netflix' }],
+      buy: [{ provider_name: 'Netflix' }], free: [{ provider_name: 'ZEE5' }], ads: [{ provider_name: 'ZEE5' }] },
+    US: { flatrate: [{ provider_name: 'Hulu' }] },
+  } } };
+  expect(resolveProviderOffers(details, 'IN')).toEqual([
+    { provider: 'Netflix', type: 'subscription' }, { provider: 'ZEE5', type: 'free' },
+    { provider: 'ZEE5', type: 'ads' }, { provider: 'Netflix', type: 'rent' }, { provider: 'Netflix', type: 'buy' },
+  ]);
+});
+
+it('accepts only the requested title and region’s official TMDB watch link', () => {
+  const data = (link: string) => ({ 'watch/providers': { results: { IN: { link } } } });
+  const key = { mediaType: 'tv' as const, id: 123 };
+  const valid = 'https://www.themoviedb.org/tv/123-example/watch?locale=IN';
+  expect(regionalWatchLink(data(valid), 'IN', key)).toBe(valid);
+  expect(regionalWatchLink(data('https://www.themoviedb.org/tv/123-example/watch?locale=US'), 'IN', key)).toBeNull();
+  expect(regionalWatchLink(data('https://www.themoviedb.org/tv/456-example/watch?locale=IN'), 'IN', key)).toBeNull();
+  expect(regionalWatchLink(data('https://evil.example/tv/123/watch?locale=IN'), 'IN', key)).toBeNull();
+});
+
+it('bounds discovery pages and passes language and release cutoff to TMDB', async () => {
+  vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { results: [] }));
+  await tmdbDiscover({ mediaType: 'movie', page: 999, language: 'hi', releasedOnly: true });
+  const url = new URL(String(vi.mocked(fetch).mock.calls[0][0]));
+  expect(url.searchParams.get('page')).toBe('50');
+  expect(url.searchParams.get('with_original_language')).toBe('hi');
+  expect(url.searchParams.get('primary_release_date.lte')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });

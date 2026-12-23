@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams, Link } from 'react-router-dom';
 import { fetchCalendarMonth } from '@/lib/api';
@@ -8,7 +8,9 @@ import { FilterSelect } from '@/components/ui/filter-select';
 import { useMediaScope } from '@/hooks/useMediaScope';
 import { useSeasons, type SeasonsLookup } from '@/hooks/useSeasons';
 import { languageName, compareByLanguageName } from '@/lib/languages';
+import { evidenceDate, providerDetails } from '@/components/release/evidence-format';
 import { tmdbPoster } from '@/lib/tmdbImage';
+import { fetchProvidersBatch, providerKey } from '@/lib/providers';
 import type { CalendarEntryDTO, CalendarKind } from '../../shared/types/calendar';
 import {
   ChevronLeft,
@@ -26,6 +28,14 @@ import {
 function currentMonth(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function httpsSource(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
 }
 
 function shiftMonth(month: string, delta: number): string {
@@ -66,6 +76,8 @@ const SECTIONS: { kind: CalendarKind; label: string; icon: React.ReactNode }[] =
   { kind: 'theatrical', label: 'In Cinemas', icon: <Popcorn size={14} /> },
   { kind: 'streaming', label: 'Streaming', icon: <MonitorPlay size={14} /> },
   { kind: 'tv_network', label: 'On TV', icon: <Tv size={14} /> },
+  { kind: 'global_premiere', label: 'Global premieres', icon: <Tv size={14} /> },
+  { kind: 'unknown', label: 'Release type unconfirmed', icon: <Film size={14} /> },
 ];
 
 /** Tabs, not filter chips: theatrical and OTT are two different questions
@@ -76,9 +88,18 @@ const TABS: { id: KindFilter; label: string }[] = [
   { id: 'theatrical', label: 'In Cinemas' },
   { id: 'streaming', label: 'Streaming' },
   { id: 'tv_network', label: 'On TV' },
+  { id: 'global_premiere', label: 'Global premieres' },
+  { id: 'unknown', label: 'Unconfirmed type' },
 ];
 
 function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number | null }) {
+  const [checkAvailability, setCheckAvailability] = useState(false);
+  const query = useQuery({
+    queryKey: ['calendar-current-availability', entry.mediaType, entry.tmdbId],
+    queryFn: () => fetchProvidersBatch([{ mediaType: entry.mediaType!, id: entry.tmdbId! }]),
+    enabled: checkAvailability && entry.mediaType === 'tv' && entry.tmdbId != null,
+    staleTime: 0, retry: false,
+  });
   const poster = tmdbPoster(entry.posterUrl, 36); // box is w-9 = 36px
   const body = (
     <div className="flex items-center gap-3 p-3 bg-card rounded-xl border border-border hover:border-accent/30 hover:bg-card-hover transition-all duration-200">
@@ -107,7 +128,10 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium text-foreground truncate">{entry.title}</p>
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
-          {entry.platform && <span className="truncate">{entry.platform}</span>}
+          {(entry.platforms?.length ? entry.platforms.join(', ') : entry.platform) && <span>{entry.platforms?.length ? entry.platforms.join(', ') : entry.platform}</span>}
+          {entry.kind === 'theatrical' && <span>Theatrical</span>}
+          {(entry.dateConflict || entry.kind === 'unknown') && <span>Date to be confirmed</span>}
+          {entry.seasonPremiere && <span className="shrink-0">Season {entry.seasonPremiere.season} premiere</span>}
           {entry.mediaType === 'tv' && seasons != null && (
             <span className="opacity-60 shrink-0">
               {seasons} {seasons === 1 ? 'Season' : 'Seasons'}
@@ -129,11 +153,43 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
     </div>
   );
 
-  return entry.tmdbId && entry.mediaType ? (
-    <Link to={`/title/${entry.mediaType}/${entry.tmdbId}`}>{body}</Link>
-  ) : (
-    <div>{body}</div>
-  );
+  const offers = entry.tmdbId && entry.mediaType ? query.data?.availability?.[providerKey(entry.mediaType, entry.tmdbId)] : undefined;
+  const offerNames = [...new Set((offers ?? []).map(offer => offer.provider))];
+  const offerTypes: Record<string, string[]> = {};
+  for (const offer of offers ?? []) offerTypes[offer.provider] = [...new Set([...(offerTypes[offer.provider] ?? []), offer.type])];
+  return <div>
+    {entry.tmdbId && entry.mediaType ? <Link to={`/title/${entry.mediaType}/${entry.tmdbId}`}>{body}</Link> : body}
+    <details className="px-3 pt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">Release details</summary>
+    <p>{entry.seasonPremiere ? `${entry.seasonPremiere.coverage} · Local date and availability unknown` : entry.kind === 'unknown' ? 'Release type unknown' : entry.kind === 'theatrical' ? 'Theatrical' : entry.kind === 'streaming' ? providerDetails(entry.platforms ?? [], entry.availabilityTypes) : 'TV premiere'}</p>
+    <p>Source: {entry.source || 'unknown'} · Region: {entry.region || 'unknown'} · {evidenceDate(entry.observedAt)}</p>
+    {entry.additionalSources?.map((item, index) => {
+      const url = httpsSource(item.sourceUrl);
+      return <p key={`${item.source ?? ''}:${item.sourceUrl ?? ''}:${index}`} className="px-3 pb-2 text-xs text-muted-foreground">Additional source: {url ? <a className="underline" href={url} target="_blank" rel="noopener noreferrer">{item.source || 'source'}</a> : item.source || 'unknown'} · {evidenceDate(item.observedAt)}</p>;
+    })}
+    {(entry.reviewFreshness === 'stale' || entry.reviewFreshness === 'unknown') && <p className="px-3 pb-2 text-xs text-muted-foreground">{entry.reviewFreshness === 'stale' ? 'Source review may be stale; check the linked source.' : 'Source review age is unknown; check the linked source.'}</p>}
+    {entry.seasonPremiere && <p className="px-3 pb-2 text-xs text-muted-foreground">Announcement checked {entry.seasonPremiere.checkedAt}: <a className="underline" href={entry.seasonPremiere.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.seasonPremiere.source}</a></p>}
+    {entry.dateCorroboration && <p className="px-3 pb-2 text-xs text-muted-foreground">{entry.dateCorroboration.message} <a className="underline" href={entry.dateCorroboration.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.dateCorroboration.source}</a> · Checked {entry.dateCorroboration.checkedAt}</p>}
+    {entry.additionalCorroborations?.map((review, index) => {
+      const url = httpsSource(review.sourceUrl);
+      return <p key={`${review.sourceUrl}:${review.checkedAt}:${index}`} className="px-3 pb-2 text-xs text-muted-foreground">{review.message} {url ? <a className="underline" href={url} target="_blank" rel="noopener noreferrer">{review.source}</a> : review.source} · Checked {review.checkedAt}</p>;
+    })}
+    {entry.dateConflict && <p className="px-3 pb-2 text-xs text-muted-foreground">{entry.dateConflict.message} <a className="underline" href={entry.dateConflict.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.dateConflict.source}</a> · Checked {entry.dateConflict.checkedAt}</p>}
+    {entry.mediaType === 'tv' && entry.tmdbId != null && <div className="px-3 pb-2 text-xs text-muted-foreground">
+      <button type="button" className="underline" onClick={() => { if (checkAvailability) void query.refetch(); else setCheckAvailability(true); }}>
+        {checkAvailability ? 'Check India availability again' : 'Check current India availability'}
+      </button>
+      {checkAvailability && <p role="status" className="mt-1">
+        {query.isFetching ? 'Checking current listings…' : query.isError || offers === undefined ? 'Could not check listings; availability is unknown.' :
+          offers.length ? `Currently reported in India: ${providerDetails(offerNames, offerTypes)}.` : 'No India listings reported; availability is unknown.'}
+        {' '}Source: TMDB / JustWatch; results may be cached and do not confirm this date or a specific season.
+      </p>}
+      {checkAvailability && Boolean(offers?.length) && entry.tmdbId && query.data?.watchLinks?.[providerKey('tv', entry.tmdbId)] && <a
+        href={query.data.watchLinks[providerKey('tv', entry.tmdbId)]} target="_blank" rel="noopener noreferrer" className="underline">
+        Open TMDB watch options
+      </a>}
+    </div>}
+    </details>
+  </div>;
 }
 
 function DayGroups({ entries, seasonsFor }: { entries: CalendarEntryDTO[]; seasonsFor: SeasonsLookup }) {
@@ -225,7 +281,7 @@ export default function Calendar() {
     selectedLanguageNames.size > 0
       ? scopedEntries.filter((e) => e.language && selectedLanguageNames.has(languageName(e.language)))
       : scopedEntries;
-  const counts: Record<CalendarKind, number> = { theatrical: 0, streaming: 0, tv_network: 0 };
+  const counts: Record<CalendarKind, number> = { theatrical: 0, streaming: 0, tv_network: 0, global_premiere: 0, unknown: 0 };
   for (const entry of entries) counts[entry.kind] = (counts[entry.kind] ?? 0) + 1;
 
   // CalendarEntryDTO carries tmdbId/mediaType rather than Movie's id/mediaType

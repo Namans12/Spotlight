@@ -96,26 +96,14 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python scripts/sync_calendar_tmdb.py --months 6
 
-      # Regional Indian theatrical releases TMDB's own discover feed misses
-      # almost entirely — a spot-check of one real Friday found 8 of 16 films
-      # playing in Hyderabad cinemas absent from TMDB or dateless there.
-      # district.in's per-city listings cover the gap in principle, but in
-      # practice this step is currently a no-op IN CI: confirmed by dispatch
-      # that district.in 403s every request from a GitHub-hosted runner (an
-      # Akamai IP/ASN block, not a header fingerprint — a full browser header
-      # set and a cookie warm-up still 403, even on the plain homepage).
-      # Left in rather than removed: harmless when blocked, and would start
-      # working again for free if the block lifts or this job ever moves to
-      # a self-hosted runner. The Wikipedia step below is what actually
-      # covers this gap today. Runs before the TMDB linker so any new row
-      # either step adds gets a chance at a poster too.
-      - name: Sync regional theatrical releases from district.in
+      - name: Sync global TV first-air dates
         env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python scripts/sync_theatrical_district.py
+        run: python scripts/sync_global_tv.py --months 6
 
-      # The real source for the gap above, since district.in is blocked from
-      # every GitHub-hosted runner (see previous step). Wikipedia's
+      # District's terms restrict scraping; no automated District fetch runs
+      # without a separately authorized integration. Wikipedia's
       # per-language "List of X films of YYYY" pages aren't blocked the same
       # way. Narrower coverage than district.in's (only languages with a
       # dedicated per-year Wikipedia page — no Punjabi, no Bengali) and mixes
@@ -126,41 +114,25 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python scripts/sync_theatrical_wikipedia.py
 
-      # Links any calendar row still missing a tmdb_id (only ever the
-      # editorial CSV rows, or a future manual reseed) so it gets a poster and
-      # becomes clickable. Matches on exact folded title + release year;
-      # anything less confident is left alone rather than risk a wrong poster
-      # on a release calendar. No-op when everything is already linked.
-      - name: Link calendar entries to TMDB
+      # Title/date search supplies candidates only: it cannot prove identity.
+      - name: Report possible calendar TMDB matches
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python scripts/backfill_calendar_tmdb.py
 
-      # Checks every already-linked row against TMDB's CURRENT data — a link
-      # made correctly can still go wrong later: TMDB renames a record
-      # (found happening mid-session to "Khalifa Part 1"), or its
-      # `original_language` disagrees with what every other write path in
-      # this app treats as ground truth. Also unlinks a title that no longer
-      # matches at all and whose date doesn't corroborate it either — a real,
-      # if rare, wrong match. Two known-bad TMDB records and one known-wrong
-      # TMDB language are excluded via a hardcoded override inside the
-      # script itself (documented there) so a fix made by hand doesn't get
-      # silently re-broken by this same step the next night.
-      - name: Verify calendar TMDB links are still correct
+      # Report mismatches for review; a title/global-date difference alone is
+      # insufficient to unlink, retitle or overwrite editorial observations.
+      - name: Report calendar TMDB link mismatches
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python scripts/verify_calendar_tmdb_links.py
 
-      # calendar_entries is unique on (release_date, title, entry_type), not
-      # tmdb_id — two rows (a CSV-seeded one and a TMDB-discovered one, say)
-      # can independently resolve to the same tmdb_id once the line above
-      # links them, and nothing before this step would notice. Safe to run
-      # every night: a clean database just reports zero groups.
-      - name: Reconcile duplicate calendar releases
+      # Report possible overlaps. Shared title IDs and dates alone cannot prove
+      # event identity, so this diagnostic never deletes or unlinks rows.
+      - name: Report possible calendar overlaps
         env:
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python scripts/reconcile_calendar_duplicates.py
 
