@@ -156,10 +156,25 @@ export function createWarmQueue(opts: WarmQueueOptions = {}): WarmQueue {
   };
 }
 
-/** The board's `enqueueWarm`: one job per (city, title, media type, business type). */
-export function createBackgroundWarmer(deps: WarmDeps, queue: WarmQueue): BoardDeps["enqueueWarm"] {
-  return (city, type, key) => {
-    queue.enqueue(`${city.slug}|${key.tmdbId}|${key.mediaType}|${type}`, () => warmTitle(deps, city, key));
+/** How long a failed background job is left alone, however often the board is polled. */
+const RETRY_AFTER_MS = 30_000;
+
+/** The board's `enqueueWarm`: one job per (city, title, media type). The
+ *  business type is not part of the key because the evidence does not depend on
+ *  it. A title that failed cools down first: the board polls every few seconds,
+ *  and an outage must not turn each poll into another round of Qloo calls. */
+export function createBackgroundWarmer(deps: WarmDeps, queue: WarmQueue, now: () => number = Date.now): BoardDeps["enqueueWarm"] {
+  const retryAt = new Map<string, number>();
+  return (city, _type, key) => {
+    const id = `${city.slug}|${key.tmdbId}|${key.mediaType}`;
+    if ((retryAt.get(id) ?? 0) > now()) return;
+    queue.enqueue(id, async () => {
+      retryAt.delete(id);
+      if (await warmTitle(deps, city, key) === "warmed") return;
+      // Lapsed entries go first, so the map only holds the last 30 seconds' failures.
+      for (const [k, at] of retryAt) if (at <= now()) retryAt.delete(k);
+      retryAt.set(id, now() + RETRY_AFTER_MS);
+    });
   };
 }
 
@@ -193,7 +208,7 @@ export function createBackgroundRanker(deps: WarmDeps, queue: WarmQueue): NonNul
     if ((retryAt.get(city.slug) ?? 0) > Date.now()) return;
     queue.enqueue(`rank|${city.slug}`, async () => {
       try { await warmBoardRanks(deps, city); retryAt.delete(city.slug); }
-      catch (err) { retryAt.set(city.slug, Date.now() + 30_000); report(deps, `warm rank ${city.slug}`, err); }
+      catch (err) { retryAt.set(city.slug, Date.now() + RETRY_AFTER_MS); report(deps, `warm rank ${city.slug}`, err); }
     });
   };
 }

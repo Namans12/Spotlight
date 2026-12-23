@@ -258,7 +258,7 @@ describe("warmCities", () => {
 });
 
 describe("createBackgroundWarmer", () => {
-  it("queues one warm job per city, title and type no matter how often the board is polled", async () => {
+  it("queues one warm job per city and title no matter how often, or for which business, the board is polled", async () => {
     const s = setup({ releases: [rel(1)] });
     s.db.entities.push({ tmdb_id: 1, media_type: "movie", qloo_entity_id: "fx-e1", method: "imdb", not_found: false, resolved_at: NOW });
     const gate = deferred<Resolution>();
@@ -270,20 +270,44 @@ describe("createBackgroundWarmer", () => {
     await flush();
     expect(s.resolve).toHaveBeenCalledTimes(1);
     expect(queue.size()).toBe(1);
-    // A different business type is a different key.
+    // The evidence does not depend on the business type, so it is the same job.
     await buildBoard({ sql: s.deps.sql, enqueueWarm }, delhi, "d2c_food", NOW);
     await flush();
-    expect(s.resolve).toHaveBeenCalledTimes(2);
+    expect(s.resolve).toHaveBeenCalledTimes(1);
     gate.resolve({ entityId: "fx-e1", method: "imdb" });
     await flush();
     expect(queue.size()).toBe(0);
   });
 
-  it("keys jobs city|tmdbId|mediaType|type", () => {
+  it("keys jobs city|tmdbId|mediaType", () => {
     const keys: string[] = [];
     const enqueueWarm = createBackgroundWarmer(setup().deps, { enqueue: (k) => { keys.push(k); return true; }, size: () => 0 });
     enqueueWarm(delhi, "cafe", { tmdbId: 42, mediaType: "tv" });
-    expect(keys).toEqual(["delhi|42|tv|cafe"]);
+    expect(keys).toEqual(["delhi|42|tv"]);
+  });
+
+  it("leaves a title that failed alone for 30 seconds, then tries again; other titles are unaffected", async () => {
+    let t = 1_000_000;
+    const s = setup();
+    s.resolve.mockRejectedValue(new Error("Qloo down"));
+    const queue = createWarmQueue();
+    const enqueueWarm = createBackgroundWarmer(s.deps, queue, () => t);
+    const poll = async (tmdbId = 1) => { enqueueWarm(delhi, "cafe", { tmdbId, mediaType: "movie" }); await flush(); };
+    await poll(); await poll();
+    t += 29_000; await poll();
+    expect(s.resolve).toHaveBeenCalledTimes(1);
+    await poll(2);
+    expect(s.resolve).toHaveBeenCalledTimes(2);
+    t += 1_001; await poll();
+    expect(s.resolve).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks again straight away after a success (the cache decides whether that costs anything)", async () => {
+    const s = setup();
+    s.resolve.mockResolvedValue({ entityId: null, reason: "not_in_qloo" });
+    const enqueueWarm = createBackgroundWarmer(s.deps, createWarmQueue());
+    for (let i = 0; i < 2; i++) { enqueueWarm(delhi, "cafe", { tmdbId: 1, mediaType: "movie" }); await flush(); }
+    expect(s.resolve).toHaveBeenCalledTimes(2);
   });
 
   it("does not start any Qloo call before the job runs: polling alone spends nothing", async () => {
