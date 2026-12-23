@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CustomList, WatchlistItem } from '@/types/movie';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ReleaseCard } from '@/components/release/ReleaseCard';
 import { fromMovie } from '@/types/digest';
 import { useSeasons } from '@/hooks/useSeasons';
@@ -17,6 +18,8 @@ interface CustomListsPanelProps {
 export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemoveItem }: CustomListsPanelProps) {
   const [newName, setNewName] = useState('');
   const [openListId, setOpenListId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<CustomList | null>(null);
+  const deletingCount = deleting ? (listItems[deleting.id] ?? []).length : 0;
   // One batch across every list's items, not one per list — see useRatings'
   // own comment for why this matters once there's more than a couple of lists.
   const seasonsFor = useSeasons(Object.values(listItems).flat());
@@ -59,12 +62,17 @@ export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemov
           return (
             <div key={list.id} className="border border-border rounded-xl overflow-hidden bg-card">
               <div className="flex items-center justify-between p-3.5 hover:bg-card-hover transition-colors">
-                <div className="flex-1 flex items-center gap-2.5 cursor-pointer" onClick={() => setOpenListId(isOpen ? null : list.id)}>
-                  <ChevronDown size={14} className={`text-muted-foreground shrink-0 transition-transform duration-200 ${isOpen ? '' : '-rotate-90'}`} />
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  className="flex-1 min-w-0 flex items-center gap-2.5 text-left"
+                  onClick={() => setOpenListId(isOpen ? null : list.id)}
+                >
+                  <ChevronDown size={14} aria-hidden className={`text-muted-foreground shrink-0 transition-transform duration-200 ${isOpen ? '' : '-rotate-90'}`} />
                   <span className="font-medium text-sm text-foreground leading-none">{list.name}</span>
                   <span className="inline-flex min-w-5 items-center justify-center text-[10px] text-muted-foreground bg-secondary px-1.5 py-0.5 rounded-md font-semibold leading-none">{items.length}</span>
-                </div>
-                <button onClick={() => onDelete(list.id)} className="inline-flex items-center justify-center p-1.5 hover:bg-danger/10 rounded-lg text-muted-foreground hover:text-danger transition-colors">
+                </button>
+                <button type="button" aria-label={`Delete list ${list.name}`} onClick={() => setDeleting(list)} className="inline-flex items-center justify-center p-1.5 hover:bg-danger/10 rounded-lg text-muted-foreground hover:text-danger transition-colors">
                   <Trash2 size={13} className="shrink-0" />
                 </button>
               </div>
@@ -90,6 +98,39 @@ export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemov
           );
         })}
       </div>
+
+      <Dialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
+        <DialogContent>
+          {deleting && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Delete list?</DialogTitle>
+              </DialogHeader>
+              <DialogDescription className="text-sm leading-relaxed break-words">
+                {deletingCount === 0
+                  ? `“${deleting.name}” is empty.`
+                  : `“${deleting.name}” and the ${deletingCount} ${deletingCount === 1 ? 'title' : 'titles'} in it will be removed.`}{' '}
+                This cannot be undone.
+              </DialogDescription>
+              <div className="mt-5 flex justify-end gap-2">
+                <DialogClose className="rounded-lg bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-card-hover">
+                  Cancel
+                </DialogClose>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDelete(deleting.id);
+                    setDeleting(null);
+                  }}
+                  className="rounded-lg bg-danger/10 px-4 py-2 text-xs font-semibold text-danger hover:bg-danger/20"
+                >
+                  Delete list
+                </button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { fromDigestDTO } from '@/types/digest';
 import { SECTION_ORDER, allProviders, matchesFilters } from '@/lib/digest';
 import { FiltersBar, type SectionFilter } from '@/components/release/FiltersBar';
 import { PosterGridSkeleton } from '@/components/release/PosterGridSkeleton';
+import { LoadError } from '@/components/system/LoadError';
 import { SectionBlock } from '@/components/release/SectionBlock';
 import { Toolbar } from '@/components/layout/Toolbar';
 import { Segmented } from '@/components/ui/segmented';
@@ -26,7 +27,7 @@ export default function Home() {
   const [mediaType] = useMediaScope();
 
   const windowKey: WindowKey = params.get('window') === 'coming_up' ? 'coming_up' : 'out_now';
-  const section = (params.get('section') as SectionFilter) || 'all';
+  const section: SectionFilter = SECTION_ORDER.find((s) => s === params.get('section')) ?? 'all';
   // Comma-joined in the URL so a deep link can carry more than one platform
   // (e.g. ?platform=Netflix,Hulu) the same way the Calendar language filter does.
   const selectedPlatforms = useMemo(() => {
@@ -148,17 +149,11 @@ export default function Home() {
       )}
 
       {(error || (!isLoading && !data)) && (
-        <div role="alert" className="py-20 text-center text-sm text-muted-foreground">
-          <p>Could not load this week&rsquo;s releases. Check your connection and try again.</p>
-          <button
-            type="button"
-            onClick={() => void refetch()}
-            disabled={isFetching}
-            className="mt-4 rounded-lg bg-secondary px-4 py-2.5 text-sm font-semibold text-secondary-foreground hover:bg-card-hover disabled:opacity-60"
-          >
-            {isFetching ? 'Trying again…' : 'Try again'}
-          </button>
-        </div>
+        <LoadError
+          message="Could not load this week’s releases. Check your connection and try again."
+          onRetry={refetch}
+          retrying={isFetching}
+        />
       )}
 
       {data && win && (

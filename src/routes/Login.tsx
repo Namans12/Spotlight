@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { DEMO_GUEST_ENABLED } from '@/webmcp/demoGuest';
 import { Sparkles, Loader2 } from 'lucide-react';
@@ -11,8 +11,7 @@ interface LocationState {
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 
 export default function Login() {
-  const { login, loginGuest } = useAuth();
-  const navigate = useNavigate();
+  const { isAuthenticated, login, loginGuest } = useAuth();
   const location = useLocation();
   const buttonRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
@@ -22,8 +21,6 @@ export default function Login() {
     setError('');
     try {
       await loginGuest.mutateAsync();
-      const from = (location.state as LocationState)?.from?.pathname || '/list';
-      navigate(from, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start a guest session');
     }
@@ -61,8 +58,6 @@ export default function Login() {
         setError('');
         try {
           await login.mutateAsync(response.credential);
-          const from = (location.state as LocationState)?.from?.pathname || '/list';
-          navigate(from, { replace: true });
         } catch (err) {
           setError(err instanceof Error ? err.message : 'Sign-in failed');
         }
@@ -76,11 +71,15 @@ export default function Login() {
       text: 'continue_with',
       logo_alignment: 'left',
     });
-    // location/navigate change identity on every render in some router
-    // versions; the button only needs to be (re-)rendered once the script is
-    // ready, so this deliberately excludes them from the dependency list.
+    // `login` changes identity on every render; the button only needs to be
+    // (re-)rendered once the script is ready.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scriptReady]);
+
+  // Covers signing in here and arriving already signed in, by any route.
+  if (isAuthenticated) {
+    return <Navigate to={(location.state as LocationState)?.from?.pathname || '/list'} replace />;
+  }
 
   return (
     <div className="flex flex-col items-center justify-center py-20 max-w-sm mx-auto text-center">

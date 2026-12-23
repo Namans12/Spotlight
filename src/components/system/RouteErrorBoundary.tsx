@@ -8,6 +8,10 @@ interface Props {
   children: ReactNode;
 }
 
+interface InnerProps extends Props {
+  pathname: string;
+}
+
 interface State {
   error: Error | null;
   /** True between "we caught a chunk error" and "the reload was refused". While
@@ -29,7 +33,7 @@ interface State {
  *  2. A genuine render bug — not recoverable, so we show something honest with a
  *     way out instead of a blank screen.
  */
-class RouteErrorBoundaryInner extends Component<Props, State> {
+class RouteErrorBoundaryInner extends Component<InnerProps, State> {
   state: State = { error: null, recovering: false };
 
   // Pure, as React requires — it only classifies. The reload itself is a side
@@ -48,6 +52,12 @@ class RouteErrorBoundaryInner extends Component<Props, State> {
     // Kept as console.error rather than a toast: this fires during render, when
     // the tree is already torn down and no toast host is guaranteed alive.
     console.error('[spotlight] route render failed', error, info.componentStack);
+  }
+
+  // Navigating away from a broken page clears it, or one bad page would poison
+  // every one after it: the boundary itself never unmounts.
+  componentDidUpdate(previous: InnerProps) {
+    if (this.state.error && previous.pathname !== this.props.pathname) this.reset();
   }
 
   private reset = () => this.setState({ error: null, recovering: false });
@@ -93,12 +103,9 @@ class RouteErrorBoundaryInner extends Component<Props, State> {
   }
 }
 
-/**
- * Keyed on pathname so navigating away from a broken route clears the error —
- * otherwise one bad page would poison every subsequent navigation, since the
- * boundary itself never unmounts.
- */
+/** Told the path rather than keyed on it. A key would rebuild everything inside
+ *  on every navigation, losing keyboard focus along with it. */
 export function RouteErrorBoundary({ children }: Props) {
   const { pathname } = useLocation();
-  return <RouteErrorBoundaryInner key={pathname}>{children}</RouteErrorBoundaryInner>;
+  return <RouteErrorBoundaryInner pathname={pathname}>{children}</RouteErrorBoundaryInner>;
 }

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Movie, WatchlistItem } from '@/types/movie';
 import { getRecommendations, getCredits, discover, type MediaType } from '@/lib/tmdb';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
+import { fetchJson } from '@/lib/http';
 import { likedSeeds, opinionKey } from '@/lib/taste';
 
 export interface SuggestionRow {
@@ -14,11 +15,10 @@ export interface SuggestionRow {
 /** How many watchlist titles seed the "Because you added…" rows. Each seed is
  * one proxied TMDB call, all edge-cached for an hour, so this stays cheap. */
 const SEED_COUNT = 3;
+const ROW_LENGTH = 20;
 
 async function fetchGenres(type: MediaType, id: number): Promise<{ ids: number[]; names: string[] }> {
-  const res = await fetch(`/api/tmdb/detail?type=${type}&id=${id}`);
-  if (!res.ok) return { ids: [], names: [] };
-  const data = await res.json();
+  const data = await fetchJson<{ genreIds?: number[]; genres?: string[] }>(`/api/tmdb/detail?type=${type}&id=${id}`);
   return { ids: data.genreIds ?? [], names: data.genres ?? [] };
 }
 
@@ -50,11 +50,20 @@ export function useSuggestions() {
   const likedKeys = new Set(liked.map((s) => opinionKey(s.mediaType, s.id)));
   const owned = new Set([...wl.watchlist, ...wl.watchLater, ...wl.watched,
     ...Object.values(wl.customListItems).flat()].map((item) => opinionKey(item.mediaType, item.id)));
-  const ownedKey = [...owned].sort().join(',');
   const likedKey = [...likedKeys].sort().join(',');
 
   return useQuery({
-    queryKey: ['suggestions', seedKey, likedKey, ownedKey],
+    // Not keyed on what is owned: that is filtered below, so saving a title
+    // takes it off the rows at once instead of fetching every row again.
+    queryKey: ['suggestions', seedKey, likedKey],
+    // A new save becomes a seed, which changes the key. The old rows stay up
+    // while the new ones load, as long as they are still about this list.
+    placeholderData: (previous: SuggestionRow[] | undefined, query) =>
+      String(query?.queryKey[1] ?? '').split(',').some((key) => key && seedKey.split(',').includes(key)) ? previous : undefined,
+    select: (rows) =>
+      rows
+        .map((row) => ({ ...row, items: row.items.filter((m) => !owned.has(opinionKey(m.mediaType, m.id))).slice(0, ROW_LENGTH) }))
+        .filter((row) => row.items.length > 0),
     enabled: seeds.length > 0,
     staleTime: 30 * 60_000,
     queryFn: async (): Promise<SuggestionRow[]> => {
@@ -66,7 +75,7 @@ export function useSuggestions() {
           return {
             key: `because-${seed.mediaType}-${seed.id}`,
             title: likedKeys.has(opinionKey(seed.mediaType, seed.id)) ? `Because you liked ${seed.title}` : `Because you added ${seed.title}`,
-            items: items.filter((m) => !owned.has(opinionKey(m.mediaType, m.id))).slice(0, 20),
+            items,
           };
         }),
       );
@@ -91,7 +100,7 @@ export function useSuggestions() {
           rows.push({
             key: `genre-${ids.join('-')}`,
             title: `More ${names.join(' & ')}`,
-            items: items.filter((m) => !owned.has(opinionKey(m.mediaType, m.id)) && opinionKey(m.mediaType, m.id) !== opinionKey(top.mediaType, top.id)).slice(0, 20),
+            items,
           });
         }
 
@@ -102,7 +111,7 @@ export function useSuggestions() {
             key: `director-${director.id}`,
             title: `From ${director.name}`,
             subtitle: 'Director',
-            items: items.filter((m) => !owned.has(opinionKey(m.mediaType, m.id)) && opinionKey(m.mediaType, m.id) !== opinionKey(top.mediaType, top.id)).slice(0, 20),
+            items,
           });
         }
 
@@ -112,12 +121,12 @@ export function useSuggestions() {
           rows.push({
             key: `actor-${actor.id}`,
             title: `Starring ${actor.name}`,
-            items: items.filter((m) => !owned.has(opinionKey(m.mediaType, m.id)) && opinionKey(m.mediaType, m.id) !== opinionKey(top.mediaType, top.id)).slice(0, 20),
+            items,
           });
         }
       }
 
-      return rows.filter((row) => row.items.length > 0);
+      return rows;
     },
   });
 }

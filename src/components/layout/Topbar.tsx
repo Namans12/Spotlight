@@ -24,21 +24,31 @@ function useScopeApplies(): boolean {
   const { pathname } = useLocation();
   const onTitle = useMatch('/title/*');
   if (onTitle) return false;
-  return ['/', '/browse', '/calendar', '/search'].includes(pathname) || pathname.startsWith('/list');
+  return ['/', '/browse', '/calendar', '/search'].includes(pathname);
 }
 
 function UserMenu() {
   const { user, logout, setNotifyWatchlistDrops } = useAuth();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const onClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
     };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
     document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      document.removeEventListener('keydown', onEscape);
+    };
   }, [open]);
 
   if (!user) return null;
@@ -50,8 +60,11 @@ function UserMenu() {
   return (
     <div className="relative shrink-0" ref={menuRef}>
       <button
+        ref={buttonRef}
+        type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Account menu"
+        aria-expanded={open}
         className="flex size-control items-center justify-center overflow-hidden rounded-full bg-accent/20 text-xs font-bold text-accent ring-1 ring-border transition-all hover:ring-accent/40"
       >
         {user.avatarUrl ? (

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import type { ReleaseItem } from '@/types/digest';
-import { ActionButton } from '@/components/watchlist/ActionButton';
+import { ActionButton, type SaveHandler } from '@/components/watchlist/ActionButton';
 import { RatingBadges } from '@/components/release/RatingBadges';
 import { hasAnyScore, type TitleRating } from '@/lib/ratings';
 import { WatchedToggle, WatchedBadge } from '@/components/watchlist/WatchedToggle';
@@ -12,8 +12,8 @@ import { FallbackImage } from '@/components/ui/fallback-image';
 interface PosterCardProps {
   item: ReleaseItem;
   linkTo?: string;
-  onAddToWatchlist?: () => void;
-  onAddToWatchLater?: () => void;
+  onAddToWatchlist?: SaveHandler;
+  onAddToWatchLater?: SaveHandler;
   className?: string;
   /** IMDb/RT scores when the cache has them; falls back to the TMDB score. */
   rating?: TitleRating | null;

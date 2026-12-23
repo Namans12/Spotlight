@@ -1,8 +1,12 @@
-import { useState, useCallback } from 'react';
+import { useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 
+/** Resolves to whether the save happened. Never rejects: whoever saves is the
+ *  one who explains a failure. */
+export type SaveHandler = () => boolean | Promise<boolean>;
+
 interface ActionButtonProps {
-  onClick: () => void;
+  onClick: SaveHandler;
   icon: React.ReactNode;
   label: string;
   className: string;
@@ -15,27 +19,31 @@ interface ActionButtonProps {
 
 export function ActionButton({ onClick, icon, label, className, successClassName, ariaLabel, labelClassName }: ActionButtonProps) {
   const [added, setAdded] = useState(false);
+  const saving = useRef(false);
+  const name = ariaLabel || label;
 
-  const handleClick = useCallback(
-    (e: React.MouseEvent) => {
-      // These buttons render inside the card's <Link>; without this a click
-      // would both add the title and navigate away from the grid.
-      e.preventDefault();
-      e.stopPropagation();
-      onClick();
-      setAdded(true);
-      setTimeout(() => setAdded(false), 1500);
-    },
-    [onClick],
-  );
+  const handleClick = async (e: React.MouseEvent) => {
+    // These buttons can sit inside a clickable card; the click is theirs alone.
+    e.preventDefault();
+    e.stopPropagation();
+    if (saving.current || added) return;
+    saving.current = true;
+    const saved = await onClick();
+    saving.current = false;
+    if (!saved) return;
+    setAdded(true);
+    setTimeout(() => setAdded(false), 1500);
+  };
 
   return (
     <button
       type="button"
       onClick={handleClick}
-      aria-label={ariaLabel || label || undefined}
+      // Renamed on success so the change is announced: the button keeps focus,
+      // which is also why it is not disabled while it says "Added".
+      aria-label={(added && name ? `Added: ${name}` : name) || undefined}
       className={`${added ? (successClassName || 'bg-watched/20 text-watched') : className} transition-all duration-200`}
-      disabled={added}
+      aria-disabled={added || undefined}
     >
       {added ? (
         <>

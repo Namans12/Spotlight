@@ -249,8 +249,10 @@ function DayGroups({ entries, seasonsFor }: { entries: CalendarEntryDTO[]; seaso
 export default function Calendar() {
   const [params, setParams] = useSearchParams();
   const [mediaType] = useMediaScope();
-  const month = params.get('month') || currentMonth();
-  const kind = (params.get('kind') as KindFilter) || 'all';
+  // The address can be typed or mangled; read it as the default if it makes no sense.
+  const requestedMonth = params.get('month') ?? '';
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth) ? requestedMonth : currentMonth();
+  const kind: KindFilter = TABS.find((tab) => tab.id === params.get('kind'))?.id ?? 'all';
   // Comma-joined in the URL so a deep link can carry more than one language
   // (e.g. ?language=hi,ta) the same way `kind` and `month` are single values.
   const languages = useMemo(() => {
@@ -321,6 +323,20 @@ export default function Calendar() {
 
   const visibleSections = kind === 'all' ? SECTIONS : SECTIONS.filter((s) => s.kind === kind);
   const hasAny = visibleSections.some((s) => counts[s.kind] > 0);
+
+  // Why there is nothing to see: the filters, the tab, or the month itself.
+  const unfiltered = allEntries.filter((e) => kind === 'all' || e.kind === kind).length;
+  const filterNames = [
+    mediaType !== 'all' && (mediaType === 'movie' ? 'movies' : 'shows'),
+    selectedLanguageNames.size > 0 && `in ${[...selectedLanguageNames].join(' or ')}`,
+  ].filter(Boolean).join(' ');
+
+  function clearFilters() {
+    const next = new URLSearchParams(params);
+    next.delete('type');
+    next.delete('language');
+    setParams(next, { replace: true });
+  }
 
   const tabOptions = TABS.map((tab) => ({
     id: tab.id,
@@ -409,7 +425,18 @@ export default function Calendar() {
       {data && !hasAny && (
         <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
           <Clapperboard size={40} className="mb-3 opacity-30" />
-          <p className="text-sm font-medium">No known releases for {monthLabel(month)} yet</p>
+          <p className="text-center text-sm font-medium">
+            {unfiltered > 0
+              ? `${unfiltered} ${unfiltered === 1 ? 'release' : 'releases'} in ${monthLabel(month)}, but none are ${filterNames}`
+              : allEntries.length > 0
+                ? `Nothing under ${TABS.find((t) => t.id === kind)?.label} for ${monthLabel(month)} yet`
+                : `No known releases for ${monthLabel(month)} yet`}
+          </p>
+          {unfiltered > 0 && (
+            <button type="button" onClick={clearFilters} className="mt-2 text-sm text-accent hover:underline">
+              Clear filters
+            </button>
+          )}
         </div>
       )}
 

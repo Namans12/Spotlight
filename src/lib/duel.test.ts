@@ -122,6 +122,26 @@ describe('scoreCandidate', () => {
   });
 });
 
+describe('scoreCandidate against missing data', () => {
+  // Everything in a duel is one type and usually one language, so those two
+  // carry a full score. Averaging let a title with nothing else on record keep
+  // that full score, and beat real matches for having no genre to be judged on.
+  it('ranks a match above a title we know next to nothing about', () => {
+    let weights: Weights = {};
+    for (let i = 0; i < 5; i++) {
+      weights = recordPick(weights, {
+        winner: candidate(i, { genres: ['Thriller', 'Crime'] }),
+        loser: candidate(100 + i, { genres: ['Comedy'], releaseDate: '1995-01-01' }),
+      });
+    }
+    const match = candidate(50, { genres: ['Thriller', 'Mystery'] });
+    const unknown = candidate(51, { genres: undefined, runtime: undefined });
+    const disliked = candidate(52, { genres: ['Comedy'], releaseDate: '1995-01-01', runtime: 30 });
+    expect(scoreCandidate(match, weights)).toBeGreaterThan(scoreCandidate(unknown, weights));
+    expect(scoreCandidate(unknown, weights)).toBeGreaterThan(scoreCandidate(disliked, weights));
+  });
+});
+
 describe('nextPair', () => {
   const pool = [
     candidate(1, { genres: ['Thriller'] }),
@@ -221,6 +241,13 @@ describe('explainWinner', () => {
   it('cites nothing when the evidence is against everything the winner is', () => {
     const weights: Weights = { 'genre:Drama': -2, 'lang:en': -1, 'type:movie': -1, 'decade:2010s': -1, 'runtime:medium': -1 };
     expect(explainWinner(candidate(1), weights)).toBeNull();
+  });
+
+  // They chose Movies or Shows before the first pair, so it is no discovery.
+  it('does not tell the reader they kept choosing films', () => {
+    const weights: Weights = { 'type:movie': 5, 'genre:Drama': 1 };
+    expect(explainWinner(candidate(1), weights)).toBe('You kept choosing drama.');
+    expect(explainWinner(candidate(1), { 'type:movie': 5 })).toBeNull();
   });
 
   // The reader knows what language they watch in; saying it back is an

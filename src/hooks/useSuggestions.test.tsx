@@ -48,3 +48,40 @@ it('labels liked seeds by media type as well as numeric ID', async () => {
   await waitFor(() => expect(result.current.data?.length).toBe(2));
   expect(result.current.data?.map(row => row.title)).toEqual(['Because you liked tv 7', 'Because you added movie 7']);
 });
+
+describe('saving a suggestion', () => {
+  const save = (saved: WatchlistItem[]) => { state.current = { ...state.current, watchlist: saved }; };
+
+  it('takes it off the rows without fetching them again', async () => {
+    const { result, rerender } = renderHook(() => useSuggestions(), { wrapper: setup() });
+    await waitFor(() => expect(result.current.data?.[0].items).toHaveLength(2));
+    const calls = vi.mocked(getRecommendations).mock.calls.length;
+    // Marked seen rather than saved, so the rows are still about the same title.
+    state.current = { ...state.current, watched: [movie(7, 'movie')] };
+    rerender();
+    expect(result.current.data?.[0].items.map(item => item.mediaType)).toEqual(['tv']);
+    expect(getRecommendations).toHaveBeenCalledTimes(calls);
+  });
+
+  it('keeps the rows up while a new save’s own rows load', async () => {
+    const { result, rerender } = renderHook(() => useSuggestions(), { wrapper: setup() });
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
+    vi.mocked(getRecommendations).mockReturnValue(new Promise(() => {}));
+    save([movie(1, 'movie', 10), movie(7, 'movie', 99)]);
+    rerender();
+    expect(result.current.data?.[0].title).toBe('Because you added movie 1');
+    expect(result.current.data?.[0].items.map(item => item.mediaType)).toEqual(['tv']);
+  });
+
+  it('does not carry rows over to a list that shares nothing with the old one', async () => {
+    const { result, rerender } = renderHook(() => useSuggestions(), { wrapper: setup() });
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
+    vi.mocked(getRecommendations).mockReturnValue(new Promise(() => {}));
+    save([]);
+    rerender();
+    expect(result.current.data).toBeUndefined();
+    save([movie(50, 'movie', 10)]);
+    rerender();
+    expect(result.current.data).toBeUndefined();
+  });
+});

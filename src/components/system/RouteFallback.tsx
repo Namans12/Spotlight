@@ -12,12 +12,12 @@ import { Loader2 } from 'lucide-react';
  * resolves in well under that, so a fast navigation still shows nothing at all
  * rather than a spinner flash.
  */
-export function RouteFallback() {
+export function RouteFallback({ label = 'Loading' }: { label?: string }) {
   return (
     <div
       className="flex min-h-[60vh] items-center justify-center"
       role="status"
-      aria-label="Loading"
+      aria-label={label}
     >
       <Loader2
         size={22}

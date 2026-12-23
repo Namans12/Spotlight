@@ -1,4 +1,5 @@
 import { Movie, Recommendation } from '@/types/movie';
+import { fetchJson } from './http';
 
 export const IMG_BASE = 'https://image.tmdb.org/t/p/w342';
 export const IMG_LARGE = 'https://image.tmdb.org/t/p/w500';
@@ -31,9 +32,7 @@ function toMovie(r: ProxyResult): Movie {
 }
 
 async function fetchProxy(path: string): Promise<Movie[]> {
-  const res = await fetch(path);
-  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-  const data: ProxyResult[] = await res.json();
+  const data = await fetchJson<ProxyResult[]>(path);
   return data.map(toMovie);
 }
 
@@ -83,9 +82,7 @@ export interface Credits {
 }
 
 export async function getCredits(type: MediaType, id: number): Promise<Credits> {
-  const res = await fetch(`/api/tmdb/credits?type=${type}&id=${id}`);
-  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-  return res.json();
+  return fetchJson(`/api/tmdb/credits?type=${type}&id=${id}`);
 }
 
 export interface PersonCredit extends Movie {
@@ -108,9 +105,7 @@ export interface Person {
 }
 
 export async function getPerson(id: number): Promise<Person> {
-  const res = await fetch(`/api/tmdb/person?id=${id}`);
-  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-  return res.json();
+  return fetchJson(`/api/tmdb/person?id=${id}`);
 }
 
 export async function discover(
@@ -138,9 +133,7 @@ export async function discover(
  * the ranker weighs, and it reads it from the title's own TMDB record rather
  * than needing the caller to have fetched it first. */
 export async function getYouMayAlsoLike(type: MediaType, id: number): Promise<Recommendation[]> {
-  const res = await fetch(`/api/tmdb/you-may-also-like?type=${type}&id=${id}`);
-  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
-  const data: (ProxyResult & { reasons?: string[]; score?: number })[] = await res.json();
+  const data = await fetchJson<(ProxyResult & { reasons?: string[]; score?: number })[]>(`/api/tmdb/you-may-also-like?type=${type}&id=${id}`);
   // Not fetchProxy: toMovie normalises to exactly the Movie fields, which
   // would drop the reasons this endpoint exists to carry.
   return data.map((r) => ({
