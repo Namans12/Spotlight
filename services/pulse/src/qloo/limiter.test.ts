@@ -45,6 +45,22 @@ describe("the Qloo call limiter", () => {
     await expect(run(async () => "next")).resolves.toBe("next");
   });
 
+  it("refuses a call at once, as rate limited, when too many are already waiting", async () => {
+    const waits: number[] = [];
+    const run = createLimiter({ concurrency: 1, maxWaiting: 2, backoffMs: [3000], sleep: async (ms) => { waits.push(ms); } });
+    let release!: () => void;
+    const first = run(() => new Promise<void>((r) => { release = r; }));
+    const queued = [run(async () => "a"), run(async () => "b")];
+    let ran = false;
+    await expect(run(async () => { ran = true; })).rejects.toBeInstanceOf(RateLimitedError);
+    expect(ran).toBe(false);
+    expect(waits).toEqual([]); // no backoff: the caller is told now
+    release();
+    await first;
+    expect(await Promise.all(queued)).toEqual(["a", "b"]);
+    await expect(run(async () => "room again")).resolves.toBe("room again");
+  });
+
   describe("cancelled jobs", () => {
     const hold = () => { let release!: () => void; const p = new Promise<void>((r) => { release = r; }); return { p, release }; };
 

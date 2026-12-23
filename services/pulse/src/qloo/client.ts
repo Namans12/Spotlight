@@ -112,8 +112,10 @@ export interface HarnessClientOptions {
 export function createHarnessQlooClient(transport: HarnessTransport, opts: HarnessClientOptions = {}): QlooClient {
   const now = opts.now ?? (() => new Date());
   // Two at a time, then 3s and 8s waits on a 429. The limits are Qloo's tier,
-  // not ours to tune per call site.
-  const limited = createLimiter({ concurrency: 2, backoffMs: [3000, 8000], ...(opts.sleep ? { sleep: opts.sleep } : {}) });
+  // not ours to tune per call site. 40 waiting is about four uncached briefs on
+  // top of the board's background warming: past that a new section would wait
+  // so long that saying "busy" now is the better answer.
+  const limited = createLimiter({ concurrency: 2, maxWaiting: 40, backoffMs: [3000, 8000], ...(opts.sleep ? { sleep: opts.sleep } : {}) });
 
   // Remembered from title lookups so trends need not ask Qloo for the type
   // again; qloo_trends requires it and the QlooClient interface does not carry it.

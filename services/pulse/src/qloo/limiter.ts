@@ -1,6 +1,6 @@
 // Qloo's hackathon tier rate-limits aggressively, and a brief fans out into
 // several calls at once, so every call funnels through this limiter: a hard
-// cap on calls in flight, plus a bounded wait-and-retry for 429s only. Any
+// cap on calls in flight and on calls waiting, plus a bounded wait-and-retry for 429s only. Any
 // other failure is the caller's to handle; retrying it would just hide bugs.
 
 /** Thrown (by the transport or the 429 detector) to ask the limiter to back
@@ -16,6 +16,9 @@ export interface LimiterOptions {
   concurrency: number;
   /** Waits between attempts; the call is tried backoffMs.length + 1 times. */
   backoffMs: number[];
+  /** Most calls waiting for a slot; past it a call is refused at once with a
+   *  RateLimitedError. Unlimited when not given. */
+  maxWaiting?: number;
   /** Injectable so tests do not wait in real time. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -45,6 +48,7 @@ export function createLimiter(opts: LimiterOptions): Limited {
       live++;
       return;
     }
+    if (waiting.length >= (opts.maxWaiting ?? Infinity)) throw new RateLimitedError("Qloo is busy: too many calls are already waiting.");
     // The releasing call hands its slot straight to the next waiter, so
     // `live` never dips below the cap while work is queued.
     await new Promise<void>((resolve, reject) => {

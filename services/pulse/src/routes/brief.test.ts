@@ -181,6 +181,32 @@ describe("GET /brief rate limit (R22b)", () => {
   });
 });
 
+describe("GET /brief open requests per client address", () => {
+  it("answers a fourth concurrent one with 429 too_many_streams before any work, and frees the slots when they end", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const known = vi.fn(async () => { await held; return true; });
+    const { get } = await start({ isKnown: known });
+    const from = (ip: string) => get(GOOD, { "x-forwarded-for": ip });
+    const open = [from("203.0.113.1"), from("203.0.113.1"), from("203.0.113.1")];
+    await vi.waitFor(() => expect(known).toHaveBeenCalledTimes(3));
+
+    const fourth = await from("203.0.113.1");
+    expect(fourth.status).toBe(429);
+    expect(fourth.headers.get("retry-after")).toBe("5");
+    expect(await fourth.json()).toEqual({ error: "too_many_streams" });
+    expect(known).toHaveBeenCalledTimes(3);
+
+    const other = from("203.0.113.2");
+    await vi.waitFor(() => expect(known).toHaveBeenCalledTimes(4));
+    release();
+    for (const res of await Promise.all([...open, other])) { expect(res.status).toBe(200); await res.text(); }
+    const again = await from("203.0.113.1");
+    expect(again.status).toBe(200);
+    await again.text();
+  });
+});
+
 /** A minimal ServerResponse: enough surface for the handler, with a close the test fires. */
 function fakeRes() {
   const em = new EventEmitter() as EventEmitter & Record<string, unknown>;
