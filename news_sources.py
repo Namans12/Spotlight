@@ -21,6 +21,7 @@ import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from urllib.parse import urljoin
 
 import requests
 
@@ -307,7 +308,7 @@ def _roundup_links(index_url: str, text: str, limit: int = 4) -> list[str]:
     for href in re.findall(r'href="([^"#?]+)', text):
         if not ROUNDUP_LINK_RE.search(href):
             continue
-        url = href if href.startswith("http") else origin + "/" + href.lstrip("/")
+        url = urljoin(origin + "/", href)
         # A section page links to itself; that is an index, not an article.
         if url.rstrip("/") == index_url.rstrip("/") or url in seen:
             continue

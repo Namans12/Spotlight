@@ -485,6 +485,13 @@ def dedupe(items: list[ReleaseItem]) -> list[ReleaseItem]:
     return list(unique.values())
 
 
+def limit_by_popularity(items: list[ReleaseItem], limit: int) -> list[ReleaseItem]:
+    """The `limit` most popular items, in date order. Sections are sorted by
+    date, so slicing one directly drops its newest releases."""
+    kept = sorted(items, key=lambda x: -x.popularity)[:limit]
+    return sorted(kept, key=lambda x: (x.release_date, -x.popularity, x.title))
+
+
 # ---------------------------------------------------------------------------
 # Scheduling windows
 # ---------------------------------------------------------------------------
@@ -621,7 +628,7 @@ def fetch_language_ott(
     end_date: str,
 ) -> list[ReleaseItem]:
     items = fetch_ott_movies(tmdb, start_date, end_date, language)
-    return dedupe(items)[:20]
+    return limit_by_popularity(dedupe(items), 20)
 
 
 def fetch_popular_ott(
@@ -650,7 +657,7 @@ def fetch_popular_ott(
             key=lambda item: -item.popularity,
         )
         above += remaining[: 5 - len(above)]
-    return dedupe(above)[:20]
+    return limit_by_popularity(dedupe(above), 20)
 
 
 def fetch_window_sections(
@@ -892,7 +899,7 @@ def enrich_news_candidates(
         item = replace(_item_from_search(match, ott_date, providers, season), evidence=evidence)
         window = "coming_up" if date.fromisoformat(ott_date) >= next_trigger else "out_now"
         section = section_for_language(item.language, languages)
-        buckets[window][section].append(item)
+        buckets[window].setdefault(section, []).append(item)
 
     total = sum(len(v) for w in buckets.values() for v in w.values())
     print(
@@ -1808,7 +1815,7 @@ def build_digest(now: datetime | None = None, diagnostics: bool = False) -> dict
                 )
                 # Popular can now overflow; keep the section focused.
                 for sections in (out_sections, up_sections):
-                    sections["popular"] = sections["popular"][:30]
+                    sections["popular"] = limit_by_popularity(sections["popular"], 30)
             except Exception as exc:  # pragma: no cover - never fail the digest on news
                 print(f"  news augmentation skipped: {type(exc).__name__}", file=sys.stderr)
 

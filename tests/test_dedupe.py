@@ -122,3 +122,21 @@ def test_seasons_remain_distinct_and_same_event_combines_verified_providers():
     merged = rb.merge_sections({'english': [first, second]}, {'english': [another_observation]})['english']
     assert len(merged) == 2
     assert set(next(i for i in merged if i.season_number == 1).providers) == {'Netflix', 'ZEE5'}
+
+
+def test_section_limit_keeps_the_most_popular_not_the_earliest():
+    """The cap used to cut a date-sorted list, so a busy week lost the titles
+    released that day, however popular."""
+    older = [item(f"Old {i}", i, "2026-08-19", popularity=1.0) for i in range(1, 21)]
+    today = [item(f"New {i}", 100 + i, "2026-08-20", popularity=50.0) for i in range(5)]
+    kept = rb.limit_by_popularity(older + today, 20)
+    assert len(kept) == 20
+    assert {i.tmdb_id for i in today} <= {i.tmdb_id for i in kept}
+    assert [i.release_date for i in kept] == sorted(i.release_date for i in kept)
+
+
+def test_language_section_applies_the_popularity_limit(monkeypatch):
+    items = [item(f"Old {i}", i, "2026-08-19") for i in range(1, 31)] + [item("New", 99, "2026-08-20", popularity=50.0)]
+    monkeypatch.setattr(rb, "fetch_ott_movies", lambda *_a, **_k: items)
+    assert 99 in {i.tmdb_id for i in rb.fetch_language_ott(None, "ta", "2026-08-14", "2026-08-20")}
+    assert 99 in {i.tmdb_id for i in rb.fetch_popular_ott(None, ["hi"], "2026-08-14", "2026-08-20", 0.5)}
