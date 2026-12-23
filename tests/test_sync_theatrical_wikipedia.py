@@ -102,3 +102,79 @@ def test_wikipedia_same_title_same_day_with_distinct_source_rows_stays_distinct(
     rows = [r for r in w.parse_table(table, 'https://en.wikipedia.org/wiki/Fixture') if r['title'] == 'First Film']
     assert len(rows) == 2
     assert rows[0]['source_fingerprint'] != rows[1]['source_fingerprint']
+
+
+def _rows(body, year=2027, url="https://en.wikipedia.org/wiki/Fixture"):
+    html = (
+        '<table class="wikitable"><tr><th colspan="2">Opening</th><th>Title</th><th>Director</th>'
+        f"<th>Cast</th><th>Studio</th><th>Ref.</th></tr>{body}</table>"
+    )
+    table = w.release_tables(BeautifulSoup(html, "html.parser"))[0]
+    table._sync_wikipedia_year = year
+    return w.parse_table(table, url)
+
+
+def _film(title, director="Dir", cast="Cast", studio="Studio", ref="[1]"):
+    return f"<td><i>{title}</i></td><td>{director}</td><td>{cast}</td><td>{studio}</td><td>{ref}</td>"
+
+
+def test_abbreviated_month_headings_are_read():
+    """The Hindi, Tamil and Kannada pages head their months JAN, FEB, ...;
+    only MAY matched, so the rest of the year was dropped in silence."""
+    rows = _rows(
+        f"<tr><td rowspan='2'><b>J<br/>A<br/>N</b></td><td>8</td>{_film('One')}</tr>"
+        f"<tr><td>15</td>{_film('Two')}</tr>"
+        f"<tr><td>SEPT</td><td>3</td>{_film('Three')}</tr>"
+    )
+    assert [(r["title"], r["release_date"]) for r in rows] == [
+        ("One", "2027-01-08"), ("Two", "2027-01-15"), ("Three", "2027-09-03"),
+    ]
+
+
+def test_dates_in_header_cells_are_not_replaced_by_the_previous_date():
+    """Some pages put the month or day in a <th>. Counting only <td> made such
+    a row look like another film on the date above it."""
+    rows = _rows(
+        f"<tr><td>MAY</td><td>5</td>{_film('May Film')}</tr>"
+        f"<tr><th>JUNE</th><td>5</td>{_film('June Film')}</tr>"
+        f"<tr><th>12</th>{_film('Later June Film')}</tr>"
+    )
+    assert [(r["title"], r["release_date"]) for r in rows] == [
+        ("May Film", "2027-05-05"), ("June Film", "2027-06-05"), ("Later June Film", "2027-06-12"),
+    ]
+
+
+def test_month_opened_without_a_day_does_not_keep_the_old_month():
+    rows = _rows(
+        f"<tr><td>MAY</td><td>5</td>{_film('May Film')}</tr>"
+        f"<tr><td>JUNE</td>{_film('Undated June Film')}</tr>"
+        f"<tr><td>12</td>{_film('June Film')}</tr>"
+    )
+    assert [(r["title"], r["release_date"]) for r in rows] == [
+        ("May Film", "2027-05-05"), ("June Film", "2027-06-12"),
+    ]
+
+
+def test_mostly_undated_table_is_reported(capsys):
+    _rows(f"<tr><td>???</td><td>1</td>{_film('A')}</tr><tr><td>2</td>{_film('B')}</tr>")
+    err = capsys.readouterr().err
+    assert "::warning::" in err and "2 of 2" in err
+
+
+def test_footnote_markers_are_not_part_of_the_title():
+    rows = _rows(f"<tr><td>JAN</td><td>1</td>{_film('Film<sup class=reference>[β]</sup>')}</tr>")
+    assert rows[0]["title"] == "Film"
+
+
+def test_renumbered_citations_and_edited_cast_keep_the_same_identity():
+    """Every citation added higher up the page renumbers the ones below it, so
+    a key built from the Ref cell re-inserted nearly the whole page."""
+    before = _rows(f"<tr><td>JAN</td><td>1</td>{_film('Film', ref='[41]')}</tr>")
+    after = _rows(
+        "<tr><td>JAN</td><td>1</td>"
+        + _film('<a href="/wiki/Film">Film</a>', director="Dir<sup class=reference>[2]</sup>", cast="Cast, More", ref="[42]")
+        + "</tr>"
+    )
+    assert before[0]["source_fingerprint"] == after[0]["source_fingerprint"]
+    moved = _rows(f"<tr><td>JAN</td><td>2</td>{_film('Film')}</tr>")
+    assert before[0]["source_fingerprint"] != moved[0]["source_fingerprint"]

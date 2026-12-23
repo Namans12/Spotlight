@@ -129,6 +129,15 @@ def release_tables(soup: BeautifulSoup) -> list[Any]:
     return out
 
 
+def month_number(text: str) -> int | None:
+    """Some pages spell the month out, others abbreviate it (JAN, SEPT). Matched
+    as a prefix of the full name so a film called "Marco" is not March."""
+    letters = re.sub(r"[^A-Z]", "", text.upper())
+    if len(letters) < 3:
+        return None
+    return next((number for name, number in MONTHS.items() if name.startswith(letters)), None)
+
+
 def parse_table(table: Any, source_url: str) -> list[dict[str, Any]]:
     """Walk a release-schedule table's rows, carrying the month/day forward
     across the rowspan cells that mark a new month or day only once per
@@ -138,27 +147,39 @@ def parse_table(table: Any, source_url: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     month_num: int | None = None
     day_num: int | None = None
+    seen = undated = 0
+
+    # Footnote markers renumber on unrelated edits; they are neither title nor identity.
+    for marker in table.find_all("sup", class_="reference"):
+        marker.decompose()
 
     for tr in table.find_all("tr")[1:]:
-        cells = tr.find_all("td")
-        if not cells:
+        if not tr.find("td"):
             continue
+        # Pages differ on whether month and day are <td> or <th>. Both count,
+        # or a row that opens a new date reads as one more film on the old one.
+        cells = tr.find_all(["td", "th"])
         # 7 cells: this row opens a new month (and day); 6: a new day within
         # the same month; 5: another title on the same day as the row above.
         leading = len(cells) - 5
         if leading not in (0, 1, 2):
             continue
         if leading == 2:
-            month_num = MONTHS.get(cells[0].get_text(strip=True).upper())
+            month_num = month_number(cells[0].get_text(strip=True))
             cells = cells[1:]
         if leading >= 1:
             day_text = cells[0].get_text(strip=True)
             day_num = int(day_text) if day_text.isdigit() else None
+            if leading == 1 and day_num is None and month_number(day_text):
+                month_num = month_number(day_text)  # a new month with no day given
             cells = cells[1:]
-        if month_num is None or day_num is None or len(cells) < 4:
+        seen += 1
+        if month_num is None or day_num is None:
+            undated += 1
             continue
 
         title = cells[0].get_text(strip=True)
+        director = cells[1].get_text(" ", strip=True)
         production = cells[3].get_text(strip=True)
         if not title:
             continue
@@ -171,8 +192,10 @@ def parse_table(table: Any, source_url: str) -> list[dict[str, Any]]:
             continue
 
         rows.append({"title": title, "release_date": release_date, "source_url": source_url,
-                     "source_fingerprint": source_record_key(source_url, release_date, [c.get_text(" ", strip=True) for c in cells],
-                                                             [a.get("href") for a in cells[0].find_all("a")])})
+                     "source_fingerprint": source_record_key(source_url, release_date, title, director)})
+    if undated * 2 > seen:
+        # A layout change must not look like a quiet month.
+        print(f"::warning::{source_url}: no readable date in {undated} of {seen} rows of one table", file=sys.stderr)
     return rows
 
 
