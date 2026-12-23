@@ -7,6 +7,7 @@ import { getCity } from "./cities.js";
 import { LlmError, type LlmClient } from "./llm/client.js";
 import { fixtureDeps } from "./testing/fakes.js";
 import { fakeLlm, type FakeLlm } from "./testing/llm.js";
+import type { UsageCaller } from "./usage.js";
 
 const ok = <T>(data: T): EvidenceSection<unknown> => ({ status: "ok", data, provenance: [] });
 const idea = (kind: string, evidence: string[]) => ({ kind, title: `${kind} idea`, timing: "Release day", clauses: [{ text: `A ${kind} clause`, evidence }] });
@@ -18,7 +19,8 @@ const SECTIONS: Partial<Record<BriefSectionKey, EvidenceSection<unknown>>> = {
   artists: ok([{ entityId: "a1", name: "Artist One", affinity: 0.5 }]),
   who: { status: "empty", data: null, provenance: [] },
 };
-const ctxOf = (over: Partial<CampaignContext> = {}): CampaignContext => ({ sections: SECTIONS, header, businessType: "cafe", session: "sess-1", ...over });
+const by = (session: string) => ({ session, address: `ip-of-${session}` });
+const ctxOf = (over: Partial<CampaignContext> = {}): CampaignContext => ({ sections: SECTIONS, header, businessType: "cafe", caller: by("sess-1"), ...over });
 const OK_REPLY = campaignJson(["tag:t1"]);
 const NOTES = {
   notEnough: "Not enough taste data to ground a campaign for this title.",
@@ -28,7 +30,7 @@ const NOTES = {
 
 function setup(script: Parameters<typeof fakeLlm>[0] = [OK_REPLY], over: Partial<CampaignSectionDeps> = {}) {
   const llm: FakeLlm = fakeLlm(script);
-  const takeUsage = vi.fn(async (_session: string) => ({ allowed: true }) as { allowed: true } | { allowed: false; reason: "session_cap" | "global_cap" });
+  const takeUsage = vi.fn(async (_caller: UsageCaller) => ({ allowed: true }) as { allowed: true } | { allowed: false; reason: "session_cap" | "global_cap" });
   let t = 0;
   const clock = { now: () => t, advance: (ms: number) => { t += ms; } };
   const deps: CampaignSectionDeps = { llm, model: "m-1", takeUsage, now: clock.now, ...over };
@@ -72,7 +74,7 @@ describe("makeDraftCampaign ordering", () => {
     }]);
     expect(llm.calls).toHaveLength(1);
     expect(takeUsage).toHaveBeenCalledTimes(1);
-    expect(takeUsage).toHaveBeenCalledWith("sess-1");
+    expect(takeUsage).toHaveBeenCalledWith(by("sess-1"));
   });
 
   it("counts usage once per draft, not per validation retry", async () => {
@@ -102,7 +104,7 @@ describe("makeDraftCampaign cache (R28b)", () => {
   it("serves a repeat view from the cache: no LLM call and no usage", async () => {
     const { draft, llm, takeUsage } = setup();
     const first = await draft(ctxOf());
-    const second = await draft(ctxOf({ session: "another-session" }));
+    const second = await draft(ctxOf({ caller: by("another-session") }));
     expect(second).toEqual(first);
     expect(llm.calls).toHaveLength(1);
     expect(takeUsage).toHaveBeenCalledTimes(1);
@@ -195,10 +197,10 @@ describe("makeDraftCampaign in-flight de-duplication", () => {
 
   it("two overlapping identical briefs share one draft and take one usage slot", async () => {
     const { llm, gates } = gatedLlm();
-    const takeUsage = vi.fn(async (_s: string) => ({ allowed: true }) as const);
+    const takeUsage = vi.fn(async (_c: UsageCaller) => ({ allowed: true }) as const);
     const draft = makeDraftCampaign({ llm, model: "m-1", takeUsage });
-    const a = draft(ctxOf({ session: "s-a" }));
-    const b = draft(ctxOf({ session: "s-b" }));
+    const a = draft(ctxOf({ caller: by("s-a") }));
+    const b = draft(ctxOf({ caller: by("s-b") }));
     await flush();
     expect(gates).toHaveLength(1);
     gates[0].resolve(OK_REPLY);
@@ -227,7 +229,7 @@ describe("makeDraftCampaign in-flight de-duplication", () => {
     const inflight = new Map<string, Promise<EvidenceSection<unknown>>>();
     const gate = deferred<{ allowed: true }>();
     let calls = 0;
-    const takeUsage = vi.fn(async (_s: string) => { calls++; if (calls === 1) return gate.promise; return { allowed: true } as const; });
+    const takeUsage = vi.fn(async (_c: UsageCaller) => { calls++; if (calls === 1) return gate.promise; return { allowed: true } as const; });
     const draft = makeDraftCampaign({ llm: fakeLlm([OK_REPLY]), model: "m-1", takeUsage, inflight });
     const a = draft(ctxOf());
     const b = draft(ctxOf());
@@ -244,7 +246,7 @@ describe("makeDraftCampaign in-flight de-duplication", () => {
 
   it("different keys do not share a draft", async () => {
     const { llm, gates } = gatedLlm();
-    const takeUsage = vi.fn(async (_s: string) => ({ allowed: true }) as const);
+    const takeUsage = vi.fn(async (_c: UsageCaller) => ({ allowed: true }) as const);
     const draft = makeDraftCampaign({ llm, model: "m-1", takeUsage });
     const a = draft(ctxOf());
     const b = draft(ctxOf({ businessType: "d2c_food" }));
@@ -258,7 +260,7 @@ describe("makeDraftCampaign in-flight de-duplication", () => {
 
   it("a shared cap refusal is shared too and is not cached", async () => {
     const { llm, gates } = gatedLlm();
-    const takeUsage = vi.fn(async (_s: string) => ({ allowed: false, reason: "session_cap" }) as const);
+    const takeUsage = vi.fn(async (_c: UsageCaller) => ({ allowed: false, reason: "session_cap" }) as const);
     const draft = makeDraftCampaign({ llm, model: "m-1", takeUsage });
     const [a, b] = await Promise.all([draft(ctxOf()), draft(ctxOf())]);
     expect(a.note).toBe(NOTES.cap);
@@ -333,7 +335,7 @@ describe("makeDraftCampaign deadline (a draft is never uncancellable)", () => {
     const { llm, signals } = blockedLlm(OK_REPLY);
     const cache = createTtlCache<EvidenceSection<unknown>>({ ttlMs: 60_000, max: 10 });
     const inflight = new Map<string, Promise<EvidenceSection<unknown>>>();
-    const takeUsage = vi.fn(async (_s: string) => ({ allowed: true }) as const);
+    const takeUsage = vi.fn(async (_c: UsageCaller) => ({ allowed: true }) as const);
     const onError = vi.fn();
     const draft = makeDraftCampaign({ llm, model: "m-1", takeUsage, cache, inflight, draftDeadlineMs: 25, onError });
     const started = Date.now();
@@ -352,7 +354,7 @@ describe("makeDraftCampaign deadline (a draft is never uncancellable)", () => {
   it("a second identical request afterwards starts a fresh draft (and takes its own usage slot)", async () => {
     const { llm, signals, unblock } = blockedLlm(OK_REPLY);
     const cache = createTtlCache<EvidenceSection<unknown>>({ ttlMs: 60_000, max: 10 });
-    const takeUsage = vi.fn(async (_s: string) => ({ allowed: true }) as const);
+    const takeUsage = vi.fn(async (_c: UsageCaller) => ({ allowed: true }) as const);
     const draft = makeDraftCampaign({ llm, model: "m-1", takeUsage, cache, draftDeadlineMs: 20 });
     expect((await draft(ctxOf())).status).toBe("degraded");
     unblock();
@@ -395,7 +397,7 @@ describe("brief integration", () => {
     const llm = echoLlm();
     const real = fixtureDeps({ draftCampaign: makeDraftCampaign({ llm, model: "m-1", takeUsage: async () => ({ allowed: true }) }) });
     const stub = fixtureDeps();
-    const withLlm = await collect(streamBrief(real, { city: delhi, businessType: "cafe", key: { tmdbId: 1, mediaType: "movie" }, session: "s" }));
+    const withLlm = await collect(streamBrief(real, { city: delhi, businessType: "cafe", key: { tmdbId: 1, mediaType: "movie" }, caller: by("s") }));
     const withStub = await collect(streamBrief(stub, { city: delhi, businessType: "cafe", key: { tmdbId: 1, mediaType: "movie" } }));
 
     const notCampaign = (e: BriefEvent) => !(e.type === "section" && e.key === "campaign");

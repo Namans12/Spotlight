@@ -21,7 +21,7 @@ import { titleLocationsHandler } from "./routes/titleLocations.js";
 import { warmHandler } from "./routes/warm.js";
 import { createBackgroundRanker, createBackgroundWarmer, createWarmQueue, warmCities, type WarmDeps } from "./warm.js";
 import { createTitleLookup } from "./titleHeader.js";
-import { takeUsage } from "./usage.js";
+import { takeUsage, type UsageCaller } from "./usage.js";
 
 const config = loadConfig(process.env);
 assertTmdbConfigured(config, process.env);
@@ -35,8 +35,8 @@ const qloo = createQlooClient(config);
 // Null without GROQ_API_KEY: the brief then says the writer is not configured
 // and /guess answers 503, rather than the service refusing to start.
 const llm = config.groqApiKey ? createGroqClient(config) : null;
-const campaignCaps = { session: config.sessionDailyCampaign, global: config.globalDailyLlm };
-const takeCampaignUsage = (session: string) => takeUsage(sql, session, "campaign", campaignCaps);
+const campaignCaps = { session: config.sessionDailyCampaign, address: config.addressDailyCampaign, global: config.globalDailyLlm };
+const takeCampaignUsage = (caller: UsageCaller) => takeUsage(sql, caller, "campaign", campaignCaps);
 // An LlmError's kind says what to fix (a wrong GROQ_MODEL is a bad_response with HTTP 404); its message is already free of the key and prompt.
 const logError = (context: string, err: unknown) =>
   console.error(`${context} failed:`, err instanceof LlmError ? `${err.kind}: ${err.message}` : err instanceof Error ? err.message : String(err));
@@ -73,8 +73,8 @@ const guessRoute = guessHandler({
 // The chat agent. Its tools read the same tables and call the same Qloo client
 // as the routes above, so it can show nothing a brief could not. One usage slot
 // is taken per chat turn, however many model rounds it takes.
-const takeChatUsage = (session: string) =>
-  takeUsage(sql, session, "chat", { session: config.sessionDailyChat, global: config.globalDailyLlm });
+const takeChatUsage = (caller: UsageCaller) =>
+  takeUsage(sql, caller, "chat", { session: config.sessionDailyChat, address: config.addressDailyChat, global: config.globalDailyLlm });
 const chatRoute = chatHandler({
   // Its own, strictest limiter: one chat is up to six model calls and a handful of Qloo lookups.
   rateLimiter: createRateLimiter({ max: 10, windowMs: 60_000 }),

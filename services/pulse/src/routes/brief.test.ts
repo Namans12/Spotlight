@@ -130,14 +130,14 @@ describe("GET /brief session identity (R27)", () => {
     const draftCampaign = draft();
     const { get } = await start({ draftCampaign, now: () => NOW });
     await (await get(GOOD, { "x-pulse-session": "raw-id-1" })).text();
-    expect((draftCampaign.mock.calls[0][0] as { session: string }).session).toBe(sha("raw-id-1:2026-10-21"));
+    expect((draftCampaign.mock.calls[0][0] as { caller: { session: string } }).caller.session).toBe(sha("raw-id-1:2026-10-21"));
   });
 
   it("falls back to the client address when the header is absent", async () => {
     const draftCampaign = draft();
     const { get } = await start({ draftCampaign, now: () => NOW });
     await (await get(GOOD, { "x-forwarded-for": "6.6.6.6, 203.0.113.9" })).text();
-    expect((draftCampaign.mock.calls[0][0] as { session: string }).session).toBe(sha("203.0.113.9:2026-10-21"));
+    expect((draftCampaign.mock.calls[0][0] as { caller: { session: string } }).caller.session).toBe(sha("203.0.113.9:2026-10-21"));
   });
 });
 

@@ -8,7 +8,7 @@ import { startSse } from "../http/sse.js";
 import { createStreamCounter, type StreamCounter } from "../http/streamCap.js";
 import type { ChatMessage, LlmClient } from "../llm/client.js";
 import type { Timers } from "../timers.js";
-import { sessionKey, type CapDecision } from "../usage.js";
+import { callerKeys, type CapDecision, type UsageCaller } from "../usage.js";
 import { json } from "./params.js";
 
 export interface ChatRouteDeps {
@@ -16,8 +16,8 @@ export interface ChatRouteDeps {
   rateLimiter: RateLimiter;
   /** Null when there is no GROQ_API_KEY. */
   llm: LlmClient | null;
-  /** Takes one slot of the session's and the day's budget. Called once per request, however many tool rounds it runs. */
-  takeUsage: (session: string) => Promise<CapDecision>;
+  /** Takes one slot of the caller's and the day's budget. Called once per request, however many tool rounds it runs. */
+  takeUsage: (caller: UsageCaller) => Promise<CapDecision>;
   getTools: () => Promise<AgentTool[]>;
   /** Open streams per client address; two by default. One is made if not given. */
   streams?: StreamCounter;
@@ -102,7 +102,7 @@ export function chatHandler(deps: ChatRouteDeps): Handler {
     if (!llm) return json(res, 503, { error: "llm_unavailable" });
 
     try {
-      const usage = await deps.takeUsage(sessionKey(req, deps.now?.() ?? new Date()));
+      const usage = await deps.takeUsage(callerKeys(req, deps.now?.() ?? new Date()));
       if (!usage.allowed) return json(res, 429, { error: "daily_limit" });
     } catch (err) {
       report("usage", err);

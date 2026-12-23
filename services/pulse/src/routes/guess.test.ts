@@ -6,7 +6,7 @@ import { createTtlCache } from "../campaignCache.js";
 import { createRateLimiter } from "../http/rateLimit.js";
 import { createRouter } from "../http/router.js";
 import { LlmError } from "../llm/client.js";
-import { sessionKey } from "../usage.js";
+import { callerKeys } from "../usage.js";
 import { fakeLlm, type FakeLlm } from "../testing/llm.js";
 import { guessHandler, type GuessRouteDeps } from "./guess.js";
 
@@ -55,9 +55,9 @@ describe("GET /guess", () => {
     const { get, deps } = await start({}, fakeLlm(["nope", REPLY]));
     await (await get(GOOD, { "x-pulse-session": "abc" })).json();
     expect(deps.takeUsage).toHaveBeenCalledTimes(1);
-    const hash = vi.mocked(deps.takeUsage).mock.calls[0][0];
-    expect(hash).toBe(sessionKey({ headers: { "x-pulse-session": "abc" }, socket: {} } as never, new Date("2026-10-21T10:00:00Z")));
-    expect(hash).not.toContain("abc");
+    const caller = vi.mocked(deps.takeUsage).mock.calls[0][0];
+    expect(caller).toEqual(callerKeys({ headers: { "x-pulse-session": "abc" }, socket: { remoteAddress: "127.0.0.1" } } as never, new Date("2026-10-21T10:00:00Z")));
+    expect(caller.session).not.toContain("abc");
   });
 
   describe("validation 400s share /brief's bodies, and cost nothing", () => {

@@ -10,7 +10,8 @@ and customer database separate.
 ## Free-first choice (selected October 25)
 
 Keep Groq free-tier defaults: 300 global drafts/chat turns daily, 12 chat turns
-and 20 campaigns per session. These are application caps, not guarantees of
+and 20 campaigns per session, and three times that per client address (visitors
+sharing one address share that allowance). These are application caps, not guarantees of
 provider capacity; a chat turn may use multiple model requests. Queuing and
 rate-limit pacing remain enabled. The owner may switch providers later.
 
@@ -164,7 +165,9 @@ format and working tool calls; validate campaign JSON and multi-round chat with
 that model before switching the judge deployment.
 
 Defaults: `PULSE_SESSION_DAILY_CHAT=12`, `PULSE_SESSION_DAILY_CAMPAIGN=20`,
-`PULSE_GLOBAL_DAILY_LLM=300`. The observed Groq free account on October 21 allowed
+`PULSE_GLOBAL_DAILY_LLM=300`. A client address gets three times the session caps
+across all its sessions; `PULSE_ADDRESS_DAILY_CHAT` and
+`PULSE_ADDRESS_DAILY_CAMPAIGN` override that. The observed Groq free account on October 21 allowed
 8,000 tokens/minute and 1,000 requests/day; account/model limits can differ. A
 single chat turn may make several provider requests. Paid access can raise limits;
 it does not remove all provider limits or the application's own caps. Confirm the

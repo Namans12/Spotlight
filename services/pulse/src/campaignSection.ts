@@ -7,14 +7,14 @@ import type { CampaignContext, DraftCampaign } from "./brief.js";
 import { buildBundle, DRAFT_DEADLINE_MS, draftCampaign, isFallback, type EvidenceFact } from "./campaign.js";
 import { createTtlCache, type TtlCache } from "./campaignCache.js";
 import { LlmError, type LlmClient, type LlmErrorKind } from "./llm/client.js";
-import type { CapDecision } from "./usage.js";
+import type { CapDecision, UsageCaller } from "./usage.js";
 
 export interface CampaignSectionDeps {
   /** Null when there is no GROQ_API_KEY. */
   llm: LlmClient | null;
   model: string;
-  /** Takes one slot of the session's and the day's budget. Called once per draft. */
-  takeUsage: (session: string) => Promise<CapDecision>;
+  /** Takes one slot of the caller's and the day's budget. Called once per draft. */
+  takeUsage: (caller: UsageCaller) => Promise<CapDecision>;
   /** Drafted sections by (entity, city, business type); one is made if not given. */
   cache?: TtlCache<EvidenceSection<unknown>>;
   /** Drafts in progress by the cache key; one is made if not given. */
@@ -85,7 +85,7 @@ export function makeDraftCampaign(deps: CampaignSectionDeps): DraftCampaign {
 
   async function draft(ctx: CampaignContext, llm: LlmClient, key: string, bundle: EvidenceFact[]): Promise<EvidenceSection<unknown>> {
     const { header, businessType } = ctx;
-    const decision = await deps.takeUsage(ctx.session ?? "unknown");
+    const decision = await deps.takeUsage(ctx.caller ?? { session: "unknown", address: "unknown" });
     if (!decision.allowed) return withoutData("degraded", CAP_HIT);
 
     const report = (context: string, err: unknown) => {

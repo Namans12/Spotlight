@@ -22,6 +22,13 @@ describe("loadConfig", () => {
     expect(c.globalDailyLlm).toBe(300);
   });
 
+  it("caps an address at three times the session cap unless told otherwise", () => {
+    const base = { DATABASE_URL: "postgres://x" };
+    expect(loadConfig(base)).toMatchObject({ addressDailyChat: 36, addressDailyCampaign: 60 });
+    expect(loadConfig({ ...base, PULSE_SESSION_DAILY_CHAT: "5" }).addressDailyChat).toBe(15);
+    expect(loadConfig({ ...base, PULSE_ADDRESS_DAILY_CHAT: "7", PULSE_ADDRESS_DAILY_CAMPAIGN: "8" })).toMatchObject({ addressDailyChat: 7, addressDailyCampaign: 8 });
+  });
+
   it("honours valid numeric overrides", () => {
     const c = loadConfig({ DATABASE_URL: "postgres://x", PORT: "9000", PULSE_SESSION_DAILY_CHAT: "5", PULSE_GLOBAL_DAILY_LLM: "0" });
     expect(c.port).toBe(9000);

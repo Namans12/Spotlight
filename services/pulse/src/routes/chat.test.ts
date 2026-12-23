@@ -77,7 +77,7 @@ describe("POST /chat streaming", () => {
   it("keys the usage slot on the hashed X-Pulse-Session, never the raw header", async () => {
     const { post, deps } = await start();
     await events(await post(ask(), { "x-pulse-session": "raw-session-id" }));
-    const hash = vi.mocked(deps.takeUsage).mock.calls[0][0];
+    const { session: hash } = vi.mocked(deps.takeUsage).mock.calls[0][0];
     expect(hash).toBe(sha("raw-session-id:2026-10-21"));
     expect(hash).not.toContain("raw-session-id");
   });
@@ -289,10 +289,15 @@ describe("POST /chat order: validation, rate limit, llm configured, usage cap, t
           const text = strings.join("?").replace(/\s+/g, " ").trim();
           if (text.startsWith("SELECT pg_advisory_xact_lock")) return [];
           if (text.includes("FROM pulse_usage WHERE day")) {
-            const [hash, kind] = values as [string, string];
-            let global = 0, session = 0;
-            for (const [k, c] of rows) { global += c; const [h, , kd] = k.split("|"); if (h === hash && kd === kind) session += c; }
-            return [{ global, session }];
+            const [hash, kind, addr] = values as string[];
+            let global = 0, session = 0, address = 0;
+            for (const [k, c] of rows) {
+              const [h, , kd] = k.split("|");
+              if (!h.startsWith("addr:")) global += c;
+              if (h === hash && kd === kind) session += c;
+              if (h === addr && kd === kind) address += c;
+            }
+            return [{ global, session, address }];
           }
           if (text.startsWith("INSERT INTO pulse_usage")) {
             const [hash, day, kind, cap] = values as [string, string, string, number];
@@ -305,7 +310,7 @@ describe("POST /chat order: validation, rate limit, llm configured, usage cap, t
         return fn(tx);
       },
     };
-    const { post, llm } = await start({ takeUsage: (session) => takeUsage(sql, session, "chat", { session: 2, global: 800 }, NOW) });
+    const { post, llm } = await start({ takeUsage: (caller) => takeUsage(sql, caller, "chat", { session: 2, address: 3, global: 800 }, NOW) });
     const h = { "x-pulse-session": "v1" };
     expect((await events(await post(ask(), h))).at(-1)).toEqual({ type: "done" });
     expect((await events(await post(ask(), h))).at(-1)).toEqual({ type: "done" });
@@ -315,7 +320,9 @@ describe("POST /chat order: validation, rate limit, llm configured, usage cap, t
     expect(llm!.calls).toHaveLength(2);
     // Another session is not affected.
     expect((await post(ask(), { "x-pulse-session": "v2" })).status).toBe(200);
-    expect([...rows.keys()].every((k) => !k.includes("v1"))).toBe(true); // stored hashed
+    // But a third session from the same address meets the address cap.
+    expect((await post(ask(), { "x-pulse-session": "v3" })).status).toBe(429);
+    expect([...rows.keys()].every((k) => !k.includes("v1") && !k.includes("127.0.0.1"))).toBe(true); // stored hashed
   });
 });
 

@@ -6,7 +6,7 @@ import { clientAddress, type RateLimiter } from "../http/rateLimit.js";
 import type { Handler } from "../http/router.js";
 import { LlmError, type LlmClient } from "../llm/client.js";
 import type { TitleKey } from "../resolve.js";
-import { sessionKey, type CapDecision } from "../usage.js";
+import { callerKeys, type CapDecision, type UsageCaller } from "../usage.js";
 import { json, parseTitleParams } from "./params.js";
 
 /** What one shared draft came to: a campaign, or a refusal by the usage cap. */
@@ -22,8 +22,8 @@ export interface GuessRouteDeps {
   header: (key: TitleKey) => Promise<TitleSummary | null>;
   /** Null when there is no GROQ_API_KEY. */
   llm: LlmClient | null;
-  /** Takes one slot of the session's and the day's budget. */
-  takeUsage: (session: string) => Promise<CapDecision>;
+  /** Takes one slot of the caller's and the day's budget. */
+  takeUsage: (caller: UsageCaller) => Promise<CapDecision>;
   /** Successful guesses by title, city and business type; one is made if not given. */
   cache?: TtlCache<Campaign>;
   /** Drafts in progress by the cache key; one is made if not given. */
@@ -105,7 +105,7 @@ export function guessHandler(deps: GuessRouteDeps): Handler {
   };
 
   async function draft(req: Parameters<Handler>[0], summary: TitleSummary, cityName: string, businessType: BusinessType, cacheKey: string): Promise<Drafted> {
-    const usage = await deps.takeUsage(sessionKey(req, deps.now?.() ?? new Date()));
+    const usage = await deps.takeUsage(callerKeys(req, deps.now?.() ?? new Date()));
     if (!usage.allowed) return { capped: true };
     // Its own deadline (the draft may be queued behind other model calls), not
     // tied to this connection: overlapping identical guesses share the draft.

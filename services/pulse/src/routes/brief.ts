@@ -3,7 +3,7 @@ import { startNdjson } from "../http/ndjson.js";
 import { clientAddress, type RateLimiter } from "../http/rateLimit.js";
 import type { Handler } from "../http/router.js";
 import type { TitleKey } from "../resolve.js";
-import { sessionKey } from "../usage.js";
+import { callerKeys } from "../usage.js";
 import { json, parseTitleParams } from "./params.js";
 
 export interface BriefRouteDeps extends BriefDeps {
@@ -38,7 +38,7 @@ export function briefHandler(deps: BriefRouteDeps): Handler {
 
     const stream = startNdjson(res);
     try {
-      for await (const event of streamBrief(deps, { city, businessType, key, session: sessionKey(req, deps.now?.() ?? new Date()), signal: stream.signal })) {
+      for await (const event of streamBrief(deps, { city, businessType, key, caller: callerKeys(req, deps.now?.() ?? new Date()), signal: stream.signal })) {
         if (!stream.write(event)) break; // the client is gone; leaving the loop also stops the generator
       }
     } catch (err) {

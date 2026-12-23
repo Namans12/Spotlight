@@ -14,6 +14,9 @@ export interface PulseConfig {
   sessionDailyChat: number;
   /** Campaign drafts (a brief's campaign, a /guess) per session per UTC day. Separate from chat. */
   sessionDailyCampaign: number;
+  /** The same two counts per client address, over every session it presents. */
+  addressDailyChat: number;
+  addressDailyCampaign: number;
   /** Chat plus campaign drafts across every session per UTC day. */
   globalDailyLlm: number;
 }
@@ -29,6 +32,8 @@ const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 const DEFAULT_SESSION_DAILY_CHAT = 12;
 const DEFAULT_SESSION_DAILY_CAMPAIGN = 20;
 const DEFAULT_GLOBAL_DAILY_LLM = 300;
+// A household or office shares one address, so it gets a few sessions' worth.
+const ADDRESS_CAP_SESSIONS = 3;
 
 /** Only plain digit strings parse; anything else falls back to the default.
  *  parseInt would accept "8787abc" as 8787 and a typo in a quota variable would
@@ -70,6 +75,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): PulseConfig {
   }
 
   const groqModel = optional(env.GROQ_MODEL) ?? DEFAULT_GROQ_MODEL;
+  const sessionDailyChat = intOr(env.PULSE_SESSION_DAILY_CHAT, DEFAULT_SESSION_DAILY_CHAT);
+  const sessionDailyCampaign = intOr(env.PULSE_SESSION_DAILY_CAMPAIGN, DEFAULT_SESSION_DAILY_CAMPAIGN);
   return {
     port: intOr(env.PORT, DEFAULT_PORT),
     allowedOrigins: (env.PULSE_ALLOWED_ORIGINS ?? "")
@@ -84,8 +91,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): PulseConfig {
     groqModel,
     groqReasoningEffort: reasoningEffort(env.GROQ_REASONING_EFFORT, groqModel),
     warmSecret: optional(env.PULSE_WARM_SECRET),
-    sessionDailyChat: intOr(env.PULSE_SESSION_DAILY_CHAT, DEFAULT_SESSION_DAILY_CHAT),
-    sessionDailyCampaign: intOr(env.PULSE_SESSION_DAILY_CAMPAIGN, DEFAULT_SESSION_DAILY_CAMPAIGN),
+    sessionDailyChat,
+    sessionDailyCampaign,
+    addressDailyChat: intOr(env.PULSE_ADDRESS_DAILY_CHAT, sessionDailyChat * ADDRESS_CAP_SESSIONS),
+    addressDailyCampaign: intOr(env.PULSE_ADDRESS_DAILY_CAMPAIGN, sessionDailyCampaign * ADDRESS_CAP_SESSIONS),
     globalDailyLlm: intOr(env.PULSE_GLOBAL_DAILY_LLM, DEFAULT_GLOBAL_DAILY_LLM),
   };
 }
