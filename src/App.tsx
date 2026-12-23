@@ -13,6 +13,7 @@ import { IntroGate } from '@/components/intro/IntroGate';
 import { RouteErrorBoundary } from '@/components/system/RouteErrorBoundary';
 import { RouteFallback } from '@/components/system/RouteFallback';
 
+const NotFound = lazy(() => import('./routes/NotFound'));
 const Home = lazy(() => import('./routes/Home'));
 const Calendar = lazy(() => import('./routes/Calendar'));
 const Search = lazy(() => import('./routes/Search'));
@@ -29,10 +30,6 @@ const Watchlist = lazy(() => import('./routes/list/Watchlist'));
 const WatchLater = lazy(() => import('./routes/list/WatchLater'));
 const Watched = lazy(() => import('./routes/list/Watched'));
 const CustomLists = lazy(() => import('./routes/list/CustomLists'));
-
-function NotFound() {
-  return <p className="text-center text-sm text-muted-foreground py-20">Page not found.</p>;
-}
 
 const App = () => (
   <QueryClientProvider client={queryClient}>

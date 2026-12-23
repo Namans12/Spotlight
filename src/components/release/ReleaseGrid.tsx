@@ -11,14 +11,19 @@ interface ReleaseGridProps {
   // many grids (one per provider group), and calling useRatings per grid
   // turns one page load into 10-20 separate ratings requests instead of one.
   ratingFor: RatingLookup;
+  /** Size the grid to its item count so short groups can share a line. */
+  packed?: boolean;
 }
 
-export function ReleaseGrid({ items, linkBase, ratingFor }: ReleaseGridProps) {
+export function ReleaseGrid({ items, linkBase, ratingFor, packed = false }: ReleaseGridProps) {
   const wl = useWatchlistContext();
   const seasonsFor = useSeasons(items);
 
   return (
-    <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-4">
+    <div
+      className={packed ? 'poster-group' : 'poster-flow'}
+      style={packed ? ({ '--n': items.length } as React.CSSProperties) : undefined}
+    >
       {items.map((item) => (
         <PosterCard
           key={`${item.mediaType}-${item.id}-${item.releaseDate}-${item.title}`}

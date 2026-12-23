@@ -7,6 +7,7 @@ import { WatchedToggle, WatchedBadge } from '@/components/watchlist/WatchedToggl
 import { ImageOff, Star, Plus, Clock, ThumbsDown } from 'lucide-react';
 import { ReleaseEvidence } from './ReleaseEvidence';
 import { tmdbPosterFluid } from '@/lib/tmdbImage';
+import { FallbackImage } from '@/components/ui/fallback-image';
 
 interface PosterCardProps {
   item: ReleaseItem;
@@ -58,32 +59,31 @@ export function PosterCard({
   // picking one true width.
   const posterImg = tmdbPosterFluid(item.posterUrl);
 
-  const poster = (
+  // The title is the link and stretches over the card; the controls sit above
+  // it. Wrapping the whole card in the <a> put buttons inside a link, which is
+  // invalid and made screen readers announce every label as one link name.
+  return (
     // flex-col + h-full so a card with no provider/reason line doesn't leave
     // its action row sitting higher than a neighbour's in the same grid row —
     // both PosterRow and ReleaseGrid stretch every card to the row's tallest,
     // and mt-auto below pins the actions to that shared bottom edge instead
     // of wherever the optional text above happens to end.
-    <div className={`group relative flex flex-col h-full ${className}`}>
+    <div className={`group @container relative flex flex-col h-full rounded-xl ${className}`}>
       <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-secondary">
-        {posterImg ? (
-          <img
-            src={posterImg.src}
-            srcSet={posterImg.srcSet}
+        <FallbackImage
+            image={posterImg}
             sizes="(min-width: 1280px) 180px, (min-width: 640px) 150px, 130px"
-            alt=""
             loading="lazy"
-            decoding="async"
             className={`w-full h-full object-cover transition-all duration-300 group-hover:scale-105 ${
               watched ? 'opacity-50 saturate-50' : ''
             }`}
-          />
-        ) : (
+            fallback={
           <div className="no-poster-stripes w-full h-full rounded-xl border border-dashed border-muted-foreground/40 flex flex-col items-center justify-center gap-1.5 text-muted-foreground px-2">
             <ImageOff size={28} className="shrink-0" />
             <span className="text-[10px] text-center leading-tight">No poster available</span>
           </div>
-        )}
+            }
+          />
 
         {onSuppress && (
           <button
@@ -94,7 +94,7 @@ export function PosterCard({
               onSuppress();
             }}
             aria-label="Not interested in this suggestion"
-            className="absolute top-2 left-2 inline-flex items-center justify-center w-7 h-7 rounded-md bg-background/70 text-muted-foreground backdrop-blur-sm hover:bg-background/90 hover:text-foreground transition-all"
+            className="absolute top-2 left-2 z-10 inline-flex items-center justify-center size-8 rounded-md bg-background/70 text-muted-foreground backdrop-blur-sm hover:bg-background/90 hover:text-foreground transition-all"
           >
             <ThumbsDown size={12} />
           </button>
@@ -125,17 +125,21 @@ export function PosterCard({
           overflow clip holds regardless of whether line-clamp itself
           renders correctly on a given engine. */}
       <div className="mt-2 h-9 overflow-hidden">
-        <h4 className="text-xs font-medium text-foreground line-clamp-2 leading-tight break-words">
-          {item.title}
+        <h4 className="text-[13px] font-medium text-foreground line-clamp-2 leading-tight break-words">
+          {linkTo ? (
+            <Link to={linkTo} className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring">
+              {item.title}
+            </Link>
+          ) : item.title}
         </h4>
       </div>
       <div className="flex items-center gap-1.5 mt-0.5 leading-none">
-        {year && <span className="text-[10px] text-muted-foreground">{year}</span>}
-        <span className="text-[9px] uppercase font-semibold text-muted-foreground">
+        {year && <span className="text-[11px] text-muted-foreground">{year}</span>}
+        <span className="text-[10px] uppercase font-semibold text-muted-foreground">
           {item.mediaType === 'tv' ? 'TV' : 'Film'}
         </span>
         {item.mediaType === 'tv' && seasons != null && (
-          <span className="text-[10px] text-muted-foreground">
+          <span className="text-[11px] text-muted-foreground truncate">
             {seasons} {seasons === 1 ? 'Season' : 'Seasons'}
           </span>
         )}
@@ -143,24 +147,26 @@ export function PosterCard({
       {/* Its own line, always — folded into the row above it used to wrap in
           only when the combined text happened to overflow, so one card in a
           row would grow a second line while its neighbours didn't. */}
-      {provider && <p className="mt-0.5 text-[10px] text-accent font-medium truncate">{provider}</p>}
+      {provider && <p className="mt-1 text-[11px] text-accent font-medium truncate">{provider}</p>}
 
-      {item.evidence && <ReleaseEvidence evidence={item.evidence} providers={item.providers ?? []} />}
+      {item.evidence && <div className="relative z-10"><ReleaseEvidence evidence={item.evidence} providers={item.providers ?? []} /></div>}
 
-      {reason && <p className="mt-1 text-[10px] text-muted-foreground leading-snug line-clamp-2">{reason}</p>}
+      {reason && <p className="mt-1 text-[11px] text-muted-foreground leading-snug line-clamp-2">{reason}</p>}
 
       {/* Always rendered, never hover-gated: as a hover overlay these were
           completely unreachable on touch devices and undiscoverable on desktop,
           which read as "there's no way to add anything". */}
       {hasActions && (
-        <div className="flex items-center gap-1.5 pt-2 mt-auto">
+        <div className="relative z-10 flex items-center gap-1.5 pt-2 mt-auto">
           {onAddToWatchlist && (
             <ActionButton
               onClick={onAddToWatchlist}
               icon={<Plus size={13} strokeWidth={2.5} />}
               label="Add"
-              className="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-accent text-accent-foreground text-[11px] font-semibold leading-none hover:brightness-110"
-              successClassName="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-watched/20 text-watched text-[11px] font-semibold leading-none"
+              ariaLabel="Add to Watchlist"
+              labelClassName="hidden @[8.5rem]:inline"
+              className="flex-1 @[8.5rem]:flex-[1.6] min-w-0 h-9 inline-flex items-center justify-center gap-1 rounded-lg bg-accent text-accent-foreground text-[11px] font-semibold leading-none hover:brightness-110"
+              successClassName="flex-1 @[8.5rem]:flex-[1.6] min-w-0 h-9 inline-flex items-center justify-center gap-1 rounded-lg bg-watched/20 text-watched text-[11px] font-semibold leading-none"
             />
           )}
           {onAddToWatchLater && (
@@ -169,8 +175,8 @@ export function PosterCard({
               icon={<Clock size={13} />}
               label=""
               ariaLabel="Add to Watch Later"
-              className="inline-flex items-center justify-center w-9 py-2 rounded-lg bg-secondary text-secondary-foreground hover:bg-card-hover"
-              successClassName="inline-flex items-center justify-center w-9 py-2 rounded-lg bg-watched/20 text-watched"
+              className="flex-1 min-w-0 h-9 inline-flex items-center justify-center rounded-lg bg-secondary text-secondary-foreground hover:bg-card-hover"
+              successClassName="flex-1 min-w-0 h-9 inline-flex items-center justify-center rounded-lg bg-watched/20 text-watched"
             />
           )}
           {onToggleWatched && <WatchedToggle watched={watched} onToggle={onToggleWatched} />}
@@ -178,9 +184,4 @@ export function PosterCard({
       )}
     </div>
   );
-
-  if (linkTo) {
-    return <Link to={linkTo}>{poster}</Link>;
-  }
-  return poster;
 }

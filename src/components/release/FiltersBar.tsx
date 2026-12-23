@@ -1,4 +1,5 @@
 import { MonitorPlay } from "lucide-react";
+import { ScrollStrip } from "@/components/ui/scroll-strip";
 import { Segmented } from "@/components/ui/segmented";
 import { FilterSelect } from "@/components/ui/filter-select";
 import type { SectionKey } from "../../../shared/types/release";
@@ -40,7 +41,7 @@ export function FiltersBar({
   leading,
 }: FiltersBarProps) {
   return (
-    <div className="flex h-toolbar items-center gap-2 overflow-x-auto px-4 hide-scrollbar sm:px-gutter">
+    <ScrollStrip className="flex h-toolbar items-center gap-2 px-4 sm:px-gutter">
       {leading}
 
       <Segmented options={SECTION_OPTIONS} value={section} onChange={onSectionChange} aria-label="Language section" />
@@ -56,6 +57,6 @@ export function FiltersBar({
           options={platforms}
         />
       )}
-    </div>
+    </ScrollStrip>
   );
 }

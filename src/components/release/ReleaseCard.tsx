@@ -5,6 +5,7 @@ import { Eye, Clock, Plus, Star, ImageOff, X } from "lucide-react";
 import { ActionButton } from "@/components/watchlist/ActionButton";
 import { ReleaseEvidence } from "./ReleaseEvidence";
 import { tmdbPoster } from "@/lib/tmdbImage";
+import { FallbackImage } from "@/components/ui/fallback-image";
 
 interface ReleaseCardProps {
   item: ReleaseItem;
@@ -55,20 +56,16 @@ export function ReleaseCard({
       )}
       {/* Poster */}
       <div className="w-[48px] h-[72px] sm:w-[56px] sm:h-[84px] rounded-lg overflow-hidden bg-secondary shrink-0">
-        {poster ? (
-          <img
-            src={poster.src}
-            srcSet={poster.srcSet}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="no-poster-stripes w-full h-full rounded-lg border border-dashed border-muted-foreground/40 flex items-center justify-center text-muted-foreground">
-            <ImageOff size={18} className="shrink-0" />
-          </div>
-        )}
+        <FallbackImage
+          image={poster}
+          loading="lazy"
+          className="w-full h-full object-cover"
+          fallback={
+            <div className="no-poster-stripes w-full h-full rounded-lg border border-dashed border-muted-foreground/40 flex items-center justify-center text-muted-foreground">
+              <ImageOff size={18} className="shrink-0" />
+            </div>
+          }
+        />
       </div>
       {/* Info */}
       <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5">
@@ -110,8 +107,8 @@ export function ReleaseCard({
                 onClick={onAddToWatchlist}
                 icon={<Plus size={11} strokeWidth={2.5} className="shrink-0" />}
                 label="Watchlist"
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-accent/15 text-accent text-[11px] font-semibold leading-none hover:bg-accent/25 active:scale-95"
-                successClassName="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-watched/20 text-watched text-[11px] font-semibold leading-none"
+                className="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-accent/15 text-accent text-[11px] font-semibold leading-none hover:bg-accent/25 active:scale-95"
+                successClassName="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-watched/20 text-watched text-[11px] font-semibold leading-none"
               />
             )}
             {onAddToWatchLater && (
@@ -119,8 +116,8 @@ export function ReleaseCard({
                 onClick={onAddToWatchLater}
                 icon={<Clock size={11} className="shrink-0" />}
                 label="Later"
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-secondary text-secondary-foreground text-[11px] font-medium leading-none hover:bg-card-hover active:scale-95"
-                successClassName="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-watched/20 text-watched text-[11px] font-medium leading-none"
+                className="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-secondary text-secondary-foreground text-[11px] font-medium leading-none hover:bg-card-hover active:scale-95"
+                successClassName="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-watched/20 text-watched text-[11px] font-medium leading-none"
               />
             )}
             {onMarkWatched && (
@@ -128,15 +125,15 @@ export function ReleaseCard({
                 onClick={onMarkWatched}
                 icon={<Eye size={11} className="shrink-0" />}
                 label="Watched"
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-watched/15 text-watched text-[11px] font-semibold leading-none hover:bg-watched/25 active:scale-95"
-                successClassName="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-watched/20 text-watched text-[11px] font-semibold leading-none"
+                className="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-watched/15 text-watched text-[11px] font-semibold leading-none hover:bg-watched/25 active:scale-95"
+                successClassName="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-watched/20 text-watched text-[11px] font-semibold leading-none"
               />
             )}
             {extraActions}
             {onAddToList && (
               <button
                 onClick={onAddToList}
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-secondary text-secondary-foreground text-[11px] font-medium leading-none hover:bg-card-hover active:scale-95 transition-all"
+                className="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-secondary text-secondary-foreground text-[11px] font-medium leading-none hover:bg-card-hover active:scale-95 transition-all"
               >
                 <Plus size={11} className="shrink-0" /> List
               </button>
@@ -144,7 +141,7 @@ export function ReleaseCard({
             {onRemove && (
               <button
                 onClick={onRemove}
-                className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-danger/10 text-danger text-[11px] font-medium leading-none hover:bg-danger/20 active:scale-95 transition-all"
+                className="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-danger/10 text-danger text-[11px] font-medium leading-none hover:bg-danger/20 active:scale-95 transition-all"
               >
                 <X size={11} className="shrink-0" /> Remove
               </button>

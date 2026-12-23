@@ -97,13 +97,15 @@ export default function Search() {
 
   return (
     <div className="space-y-4">
-      <form onSubmit={handleSubmit} className="flex items-center gap-2">
+      <h1 className="sr-only">Search films and series</h1>
+      <form role="search" onSubmit={handleSubmit} className="flex items-center gap-2">
         <div className="relative flex-1">
           <span className="absolute inset-y-0 left-3.5 inline-flex items-center">
             <SearchIcon size={16} className="text-muted-foreground shrink-0" />
           </span>
           <input
             type="text"
+            aria-label="Search films and series"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search movies, TV shows, anime..."
@@ -164,10 +166,10 @@ export default function Search() {
         </p>
       )}
 
-      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-4">
+      <div className="poster-flow">
         {visible.map((movie) => (
           <PosterCard
-            key={movie.id}
+            key={`${movie.mediaType}-${movie.id}`}
             item={fromMovie(movie)}
             linkTo={`/title/${movie.mediaType}/${movie.id}`}
             seasons={seasonsFor(movie.mediaType, movie.id)}
