@@ -36,13 +36,13 @@ def main() -> int:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT tmdb_id, media_type, region, window_kind, section, providers
+                SELECT tmdb_id, media_type, region, window_kind, section, event_key, providers
                 FROM release_items
                 """
             )
             rows = cur.fetchall()
 
-            for tmdb_id, media_type, region, window_kind, section, providers in rows:
+            for tmdb_id, media_type, region, window_kind, section, event_key, providers in rows:
                 scanned += 1
                 canonical = list(normalize_platforms(providers or []))
                 if canonical == list(providers or []):
@@ -52,9 +52,9 @@ def main() -> int:
                     UPDATE release_items
                        SET providers = %s
                      WHERE tmdb_id = %s AND media_type = %s AND region = %s
-                       AND window_kind = %s AND section = %s
+                       AND window_kind = %s AND section = %s AND event_key = %s
                     """,
-                    (canonical, tmdb_id, media_type, region, window_kind, section),
+                    (canonical, tmdb_id, media_type, region, window_kind, section, event_key),
                 )
                 changed += 1
 

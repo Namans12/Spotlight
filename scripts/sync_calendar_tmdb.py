@@ -94,6 +94,26 @@ RETURNING (xmax = 0) AS inserted
 """
 
 
+SUPERSEDED_SQL = """
+SELECT id, title, tmdb_id, release_date::text FROM calendar_entries
+WHERE origin = 'tmdb_upcoming' AND media_type = 'movie' AND tmdb_id = ANY(%s)
+  AND release_date >= %s AND evidence->>'region' = %s
+  AND evidence->>'date_source' = 'tmdb_regional_theatrical'
+ORDER BY release_date, id
+"""
+
+
+def superseded_rows(cur, regional_dates: dict[int, set[str]], region: str, today: str) -> list[tuple]:
+    """Upcoming rows on a date TMDB no longer lists for that film in this region.
+
+    A date is part of a row's identity, so a postponed film gets a second row
+    and the first stays on the calendar. Read-only: docs/release-event-contract.md
+    leaves stored observations for the owner to retire.
+    """
+    cur.execute(SUPERSEDED_SQL, (list(regional_dates), today, region))
+    return [row for row in cur.fetchall() if row[3] not in regional_dates[row[2]]]
+
+
 def month_ranges(start: date, months: int) -> list[tuple[str, str]]:
     """One (first day, last day) pair per calendar month in the window.
 
@@ -166,7 +186,8 @@ def tv_networks(session, tmdb_key, tmdb_id: int) -> str | None:
 
 
 def theatrical_window(
-    session, tmdb_key, tmdb_id: int, region: str, fallback_date: str | None
+    session, tmdb_key, tmdb_id: int, region: str, fallback_date: str | None,
+    regional_dates: dict[int, set[str]] | None = None,
 ) -> tuple[str | None, str | None, str | None]:
     """(release_date, origin_region, origin_release_date) for one movie.
 
@@ -190,6 +211,9 @@ def theatrical_window(
 
     Without a date explicitly recorded for the requested region, return no
     date; a global discover date or foreign date is not a regional release.
+
+    When `regional_dates` is given, every theatrical date TMDB lists for the
+    region is recorded there, keyed by film.
     """
     payload = tmdb_get(session, f"/movie/{tmdb_id}", tmdb_key, {"append_to_response": "release_dates"})
     rate_limit_gap(REQUEST_GAP_SECONDS)
@@ -197,6 +221,8 @@ def theatrical_window(
     production_countries = (payload or {}).get("production_countries") or []
 
     earliest_by_country: dict[str, str] = {}
+    if payload and regional_dates is not None:
+        regional_dates[tmdb_id] = set()
     for country in countries:
         cc = country.get("iso_3166_1")
         dates = [
@@ -206,6 +232,8 @@ def theatrical_window(
         ]
         if cc and dates:
             earliest_by_country[cc] = min(dates)
+            if cc == region and regional_dates is not None:
+                regional_dates[tmdb_id].update(dates)
 
     india_date = earliest_by_country.get(region)
     origin_country = production_countries[0].get("iso_3166_1") if production_countries else None
@@ -260,6 +288,7 @@ def main() -> int:
     rows: list[dict] = []
     seen_movie_ids: set[int] = set()
     seen_show_ids: set[int] = set()
+    regional_dates: dict[int, set[str]] = {}
 
     try:
         for month_start, month_end in ranges:
@@ -291,7 +320,7 @@ def main() -> int:
                     continue
                 seen_movie_ids.add(film["id"])
                 release_date, origin_region, origin_release_date = theatrical_window(
-                    session, tmdb_key, film["id"], args.region, film.get("release_date")
+                    session, tmdb_key, film["id"], args.region, film.get("release_date"), regional_dates
                 )
                 # Discover can return a title for a later regional re-release,
                 # while this lookup selects an earlier theatrical date. Do not
@@ -345,7 +374,14 @@ def main() -> int:
                     inserted += 1
                 else:
                     updated += 1
+            superseded = superseded_rows(cur, regional_dates, args.region, date.today().isoformat())
         conn.commit()
+
+    for row_id, title, tmdb_id, stored_date in superseded:
+        now_listed = ", ".join(sorted(regional_dates[tmdb_id])) or "no theatrical date"
+        print(f"  REVIEW superseded date id={row_id} {title!r} (tmdb_id={tmdb_id}): stored {stored_date}, TMDB now lists {now_listed}")
+    if superseded:
+        print(f"{len(superseded)} upcoming row(s) on a date TMDB no longer lists; left unchanged for review")
 
     print(f"\n{inserted} new calendar rows, {updated} existing rows enriched, {skipped} identity/evidence conflicts skipped for review")
     return 0

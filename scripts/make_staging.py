@@ -44,6 +44,7 @@ COPY_TABLES = (
     "users",
     "custom_lists",
     "watchlist_items",
+    "sent_notifications",
     "user_relation_suppressions",
     "release_items",
     "calendar_entries",
@@ -149,6 +150,11 @@ def reset(conn: psycopg.Connection, apply_0009: bool = False) -> None:
             cur.execute(f"INSERT INTO {SCHEMA}.{table} ({cols}) SELECT {cols} FROM public.{table}")
             print(f"  copied {table}: {cur.rowcount} rows")
         conn.commit()
+
+    # Staging holds real addresses, so no copied account may be emailed from it.
+    with conn.cursor() as cur:
+        cur.execute(f"UPDATE {SCHEMA}.users SET notify_watchlist_drops = false")
+    conn.commit()
 
     # Sequences trail the copied rows because explicit ids were inserted.
     with conn.cursor() as cur:

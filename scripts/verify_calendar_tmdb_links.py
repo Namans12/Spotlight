@@ -41,13 +41,14 @@ LANGUAGE_OVERRIDES: dict[int, str] = {
 
 
 def tmdb_request(session: requests.Session, tmdb_key: str, path: str) -> dict | None:
+    """{} when TMDB says the title does not exist, None when it gave no answer."""
     for attempt in range(TMDB_ATTEMPTS):
         try:
             resp = session.get(f"https://api.themoviedb.org/3{path}", params={"api_key": tmdb_key}, timeout=20)
             if resp.status_code == 200:
                 return resp.json()
             if resp.status_code == 404:
-                return None
+                return {}
         except requests.RequestException:
             pass
         time.sleep(0.6 * (2**attempt))
@@ -86,7 +87,7 @@ def main() -> int:
         return 1
 
     session = requests.Session()
-    unlinked = relanguaged = retitled = checked = unreachable = 0
+    unlinked = relanguaged = retitled = checked = unreachable = deleted = 0
 
     with psycopg.connect(dsn, options='-c default_transaction_read_only=on') as conn:
         with conn.cursor() as cur:
@@ -106,8 +107,12 @@ def main() -> int:
             path = f"/movie/{tmdb_id}" if media_type == "movie" else f"/tv/{tmdb_id}"
             data = tmdb_request(session, tmdb_key, path)
             checked += 1
-            if not data:
+            if data is None:
                 unreachable += 1
+                continue
+            if not data:
+                print(f"  REVIEW not on TMDB id={id_} {title!r} ({media_type}, tmdb_id={tmdb_id})")
+                deleted += 1
                 continue
 
             tmdb_title = data.get("title") or data.get("name") or ""
@@ -133,7 +138,7 @@ def main() -> int:
                 print(f"  ...{checked}/{len(rows)} checked", file=sys.stderr)
 
     print(
-        f"\nchecked {checked} ({unreachable} unreachable) — "
+        f"\nchecked {checked} ({unreachable} unreachable, {deleted} not on TMDB) — "
         f"review: {unlinked} title/date mismatches, {retitled} possible renames, {relanguaged} language differences; no rows changed"
     )
     return 0
