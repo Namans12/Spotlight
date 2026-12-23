@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncomingMessage } from "node:http";
-import { clientAddress, createRateLimiter } from "./rateLimit.js";
+import { clientAddress, trustProxyHops, createRateLimiter } from "./rateLimit.js";
 
 function clock(start = 1_000_000) {
   let t = start;
@@ -71,6 +71,21 @@ describe("clientAddress", () => {
   it("handles a repeated header and trailing commas", () => {
     expect(clientAddress(req(["1.1.1.1", "2.2.2.2, 3.3.3.3"]))).toBe("3.3.3.3");
     expect(clientAddress(req("1.1.1.1, "))).toBe("1.1.1.1");
+  });
+  it("counts in from the right by the number of trusted proxies", () => {
+    const xff = "6.6.6.6, 203.0.113.9, 10.1.1.1";
+    expect(clientAddress(req(xff), 1)).toBe("10.1.1.1");
+    expect(clientAddress(req(xff), 2)).toBe("203.0.113.9");
+    // A chain shorter than expected came through fewer proxies: take the entry furthest from us.
+    expect(clientAddress(req("203.0.113.9"), 2)).toBe("203.0.113.9");
+  });
+  it("ignores the header when no proxy is trusted", () => {
+    expect(clientAddress(req("6.6.6.6"), 0)).toBe("10.0.0.1");
+  });
+  it("uses the configured number of proxies when none is given, one by default", () => {
+    const xff = "203.0.113.9, 10.1.1.1";
+    expect(clientAddress(req(xff))).toBe("10.1.1.1");
+    try { trustProxyHops(2); expect(clientAddress(req(xff))).toBe("203.0.113.9"); } finally { trustProxyHops(1); }
   });
   it("falls back to the socket address, then to a constant", () => {
     expect(clientAddress(req(undefined))).toBe("10.0.0.1");

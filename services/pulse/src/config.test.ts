@@ -29,6 +29,13 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...base, PULSE_ADDRESS_DAILY_CHAT: "7", PULSE_ADDRESS_DAILY_CAMPAIGN: "8" })).toMatchObject({ addressDailyChat: 7, addressDailyCampaign: 8 });
   });
 
+  it("trusts one proxy hop by default, and takes PULSE_TRUSTED_PROXY_HOPS", () => {
+    const base = { DATABASE_URL: "postgres://x" };
+    expect(loadConfig(base).trustedProxyHops).toBe(1);
+    expect(loadConfig({ ...base, PULSE_TRUSTED_PROXY_HOPS: "2" }).trustedProxyHops).toBe(2);
+    expect(loadConfig({ ...base, PULSE_TRUSTED_PROXY_HOPS: "two" }).trustedProxyHops).toBe(1);
+  });
+
   it("honours valid numeric overrides", () => {
     const c = loadConfig({ DATABASE_URL: "postgres://x", PORT: "9000", PULSE_SESSION_DAILY_CHAT: "5", PULSE_GLOBAL_DAILY_LLM: "0" });
     expect(c.port).toBe(9000);

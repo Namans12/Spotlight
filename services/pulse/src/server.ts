@@ -8,7 +8,7 @@ import { createGroqClient, LlmError } from "./llm/client.js";
 import { createQlooClient } from "./qloo/client.js";
 import { getPool } from "./db/pool.js";
 import { isKnownTitle } from "./db/titles.js";
-import { createRateLimiter } from "./http/rateLimit.js";
+import { createRateLimiter, trustProxyHops } from "./http/rateLimit.js";
 import { makeDraftCampaign } from "./campaignSection.js";
 import { resolveTitle } from "./resolve.js";
 import { boardHandler } from "./routes/board.js";
@@ -25,6 +25,7 @@ import { takeUsage, type UsageCaller } from "./usage.js";
 
 const config = loadConfig(process.env);
 assertTmdbConfigured(config, process.env);
+trustProxyHops(config.trustedProxyHops);
 if (config.fixturesInProduction) {
   console.warn("WARNING: QLOO_FIXTURES=1 in NODE_ENV=production (PULSE_ALLOW_FIXTURES=1): serving SYNTHETIC Qloo data, not real results. Deliberate demos only.");
 }

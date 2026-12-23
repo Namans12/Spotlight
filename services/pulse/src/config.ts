@@ -1,6 +1,8 @@
 export interface PulseConfig {
   port: number;
   allowedOrigins: string[];
+  /** Proxies in front of the service that append to X-Forwarded-For; see clientAddress. */
+  trustedProxyHops: number;
   databaseUrl: string;
   qlooFixtures: boolean;
   /** Synthetic Qloo data is being served in production, by an explicit PULSE_ALLOW_FIXTURES=1. */
@@ -22,6 +24,7 @@ export interface PulseConfig {
 }
 
 const DEFAULT_PORT = 8787;
+const DEFAULT_TRUSTED_PROXY_HOPS = 1;
 const DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1/chat/completions";
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 // Sized for Groq's free tier: 1,000 provider requests a day and 8,000 tokens a
@@ -83,6 +86,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): PulseConfig {
       .split(",")
       .map((o) => o.trim())
       .filter(Boolean),
+    trustedProxyHops: intOr(env.PULSE_TRUSTED_PROXY_HOPS, DEFAULT_TRUSTED_PROXY_HOPS),
     databaseUrl,
     qlooFixtures,
     fixturesInProduction: qlooFixtures && production,

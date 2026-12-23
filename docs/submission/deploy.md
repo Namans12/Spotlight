@@ -266,14 +266,27 @@ candidate sets, but cannot invalidate changed interpretation/provenance by thems
 A fresh warm may still yield sparse ranks; do not infer a useful comparison from
 a successful HTTP status or invent scores for omitted candidates.
 
-`clientAddress` uses the **rightmost `X-Forwarded-For` entry**. Before exposing the
-service, verify the selected host overwrites or appends the real client address
-there, and that the container cannot be reached around that trusted ingress.
-With multiple trusted proxies, the rightmost address may be a shared proxy,
-collapsing all visitors into one budget. If the host preserves caller-supplied
-headers without appending, limits can be bypassed. Test two clients and an injected
-header through the actual deployed ingress; adjust the trust policy before launch
-if the assumption fails. Do not log complete forwarded chains or visitor history.
+Every per-client limit keys on `clientAddress`, which trusts
+`PULSE_TRUSTED_PROXY_HOPS` proxies (default `1`): with `1` it reads the
+**rightmost `X-Forwarded-For` entry**, with `2` the second from the right, and `0`
+ignores the header. If the value is too low, visitors share a proxy's address and
+one budget; if it is too high, or the host does not append to the header, a caller
+can choose their own address. The right value depends on the host, so measure it
+on the deployed service before launch, along with the container not being
+reachable around that ingress:
+
+```bash
+hit() { curl -s -o /dev/null -w '%{http_code}\n' "$@" "${PULSE_URL%/}/board?city=delhi&type=cafe"; }
+for i in $(seq 31); do hit; done                 # 1. ends in 429 (30 a minute)
+hit -H 'X-Forwarded-For: 198.51.100.1'           # 2. straight after: must still be 429
+hit -H 'X-Forwarded-For: 198.51.100.1, 198.51.100.2, 198.51.100.3'   # also 429
+```
+
+Within the same minute, call `hit` once from a second network (a phone off
+Wi-Fi): it must answer 200. A 200 in step 2 means a caller-supplied entry is being
+used: lower the value. A 429 on the second network means visitors are sharing an
+address: raise it by one and repeat both steps. Do not launch until both pass. Do
+not log complete forwarded chains or visitor history.
 
 Briefs use NDJSON (`application/x-ndjson`); chat uses SSE (`text/event-stream`). Both must pass through without response buffering. Verify section-by-section brief
 updates and chat tokens in a clean browser over HTTPS; an eventual full response

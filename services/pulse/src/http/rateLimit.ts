@@ -58,13 +58,23 @@ export function createRateLimiter(opts: RateLimiterOptions): RateLimiter {
   };
 }
 
-/** The client's address as the platform proxy saw it: the RIGHTMOST
- *  X-Forwarded-For entry, which the proxy appended itself. Entries to its
- *  left are whatever the caller sent, so keying on them would let one client
- *  mint a fresh budget per request. Without the header, the socket address. */
-export function clientAddress(req: IncomingMessage): string {
+let trustedHops = 1;
+
+/** Sets how many proxies in front of this service append to X-Forwarded-For
+ *  (PULSE_TRUSTED_PROXY_HOPS), once at startup. */
+export function trustProxyHops(hops: number): void {
+  trustedHops = hops;
+}
+
+/** The client's address as the outermost trusted proxy saw it. Each trusted
+ *  proxy appends one X-Forwarded-For entry, so with one proxy that is the
+ *  RIGHTMOST entry, with two the second from the right. Entries further left
+ *  are whatever the caller sent, so keying on them would let one client mint a
+ *  fresh budget per request. Without the header, or with no trusted proxy, the
+ *  socket address. */
+export function clientAddress(req: IncomingMessage, hops: number = trustedHops): string {
   const raw = req.headers["x-forwarded-for"];
   const joined = Array.isArray(raw) ? raw.join(",") : raw;
-  const last = joined?.split(",").map((s) => s.trim()).filter(Boolean).pop();
-  return last ?? req.socket.remoteAddress ?? "unknown";
+  const chain = hops > 0 ? (joined ?? "").split(",").map((s) => s.trim()).filter(Boolean) : [];
+  return chain[Math.max(0, chain.length - hops)] ?? req.socket.remoteAddress ?? "unknown";
 }
