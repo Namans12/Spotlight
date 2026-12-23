@@ -53,6 +53,12 @@ export function IntroScreen({ onEnter }: IntroScreenProps) {
     buttonRef.current?.focus();
 
     function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Tab") {
+        // One control in here, and the page behind is covered: Tab stays put.
+        e.preventDefault();
+        buttonRef.current?.focus();
+        return;
+      }
       if (e.key === "Enter" || e.key === "Escape" || e.key === " ") {
         e.preventDefault();
         handleEnter();

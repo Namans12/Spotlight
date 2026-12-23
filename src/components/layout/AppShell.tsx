@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { SidebarProvider } from './SidebarContext';
@@ -5,12 +6,16 @@ import { useSidebar } from './sidebar-context';
 import { Topbar } from './Topbar';
 import { ToolbarOutlet, ToolbarProvider } from './Toolbar';
 import { BottomNav } from './BottomNav';
-import { useRouteTitle } from '@/hooks/useRouteTitle';
+import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { useScrollToTop } from '@/hooks/useScrollToTop';
+import { RouteErrorBoundary } from '@/components/system/RouteErrorBoundary';
+import { RouteFallback } from '@/components/system/RouteFallback';
 import { Footer } from './Footer';
 
 function ShellFrame() {
   const { expanded } = useSidebar();
-  useRouteTitle();
+  useRouteMeta();
+  useScrollToTop();
 
   return (
     <div className="min-h-screen bg-background">
@@ -44,7 +49,15 @@ function ShellFrame() {
         </div>
 
         <main id="main" tabIndex={-1} className="outline-none mx-auto w-full max-w-[80rem] flex-1 px-4 py-6 sm:px-gutter">
-          <Outlet />
+          {/* Inside the shell, so a page that is loading or broken leaves the
+              navigation on screen. The boundary sits above Suspense so it
+              catches a *rejected* lazy import (a stale chunk after a deploy),
+              which Suspense rethrows rather than handles. */}
+          <RouteErrorBoundary>
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
+          </RouteErrorBoundary>
         </main>
 
         <Footer />

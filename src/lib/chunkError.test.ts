@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { isChunkLoadError, reloadForStaleChunk } from './chunkError';
+import { installChunkErrorRecovery, isChunkLoadError, reloadForStaleChunk } from './chunkError';
 
 describe('isChunkLoadError', () => {
   // One string per browser/layer that can produce this failure — the whole
@@ -10,6 +10,7 @@ describe('isChunkLoadError', () => {
     'Loading chunk 42 failed',
     'Loading CSS chunk 7 failed',
     'Importing a module script failed.',
+    'Unable to preload CSS for /assets/Calendar-abc123.css',
   ])('recognises %j', (message) => {
     expect(isChunkLoadError(new Error(message))).toBe(true);
   });
@@ -86,5 +87,17 @@ describe('reloadForStaleChunk', () => {
 
     getItem.mockRestore();
     setItem.mockRestore();
+  });
+});
+
+describe('installChunkErrorRecovery', () => {
+  // Vite rethrows unless this event is cancelled; when it is, the import
+  // resolves to undefined and the boundary sees "reading 'default'" instead of
+  // a stale chunk, so it blames the page.
+  it('lets Vite rethrow, so the boundary is told what really failed', () => {
+    installChunkErrorRecovery();
+    const event = new Event('vite:preloadError', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 });

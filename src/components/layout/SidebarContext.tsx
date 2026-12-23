@@ -6,7 +6,12 @@ const STORAGE_KEY = 'spotlight:sidebar-expanded';
 
 function readStored(): boolean {
   if (typeof window === 'undefined') return true;
-  return window.localStorage.getItem(STORAGE_KEY) !== 'false';
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) !== 'false';
+  } catch {
+    // Storage can be blocked outright. The sidebar then just forgets.
+    return true;
+  }
 }
 
 export function SidebarProvider({ children }: { children: React.ReactNode }) {
@@ -15,7 +20,11 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, String(expanded));
+    try {
+      window.localStorage.setItem(STORAGE_KEY, String(expanded));
+    } catch {
+      // As above.
+    }
   }, [expanded]);
 
   const toggleExpanded = useCallback(() => setExpanded((v) => !v), []);

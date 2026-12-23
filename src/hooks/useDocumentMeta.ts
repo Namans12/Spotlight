@@ -38,6 +38,39 @@ function meta(attr: 'name' | 'property', key: string, content: string | null): v
   }, content);
 }
 
+/** Writes one page's tags into <head>, replacing the last page's. */
+export function applyPageMeta(pageMeta: PageMeta): void {
+  document.title = pageMeta.title;
+  meta('name', 'description', pageMeta.description);
+  meta('property', 'og:title', pageMeta.title);
+  meta('property', 'og:description', pageMeta.description);
+  meta('property', 'og:url', pageMeta.canonical);
+  meta('property', 'og:type', pageMeta.ogType);
+  meta('property', 'og:site_name', 'Spotlight');
+  meta('property', 'og:image', pageMeta.image);
+  meta('name', 'twitter:card', pageMeta.image ? 'summary_large_image' : 'summary');
+  meta('name', 'twitter:title', pageMeta.title);
+  meta('name', 'twitter:description', pageMeta.description);
+  meta('name', 'twitter:image', pageMeta.image);
+
+  apply('link[rel="canonical"]', () => {
+    const el = document.createElement('link');
+    el.rel = 'canonical';
+    return el;
+  }, pageMeta.canonical);
+
+  // JSON-LD is replaced wholesale rather than patched: it is one blob per
+  // page and merging two pages' structured data would describe neither.
+  document.head.querySelector(`script[type="application/ld+json"][${MANAGED}]`)?.remove();
+  if (pageMeta.jsonLd) {
+    const script = document.createElement('script');
+    script.type = 'application/ld+json';
+    script.setAttribute(MANAGED, '');
+    script.textContent = JSON.stringify(pageMeta.jsonLd);
+    document.head.appendChild(script);
+  }
+}
+
 /**
  * Applies a page's metadata for as long as the component is mounted.
  *
@@ -48,37 +81,7 @@ function meta(attr: 'name' | 'property', key: string, content: string | null): v
  */
 export function useDocumentMeta(pageMeta: PageMeta | null): void {
   useEffect(() => {
-    if (!pageMeta) return;
-
-    document.title = pageMeta.title;
-    meta('name', 'description', pageMeta.description);
-    meta('property', 'og:title', pageMeta.title);
-    meta('property', 'og:description', pageMeta.description);
-    meta('property', 'og:url', pageMeta.canonical);
-    meta('property', 'og:type', pageMeta.ogType);
-    meta('property', 'og:site_name', 'Spotlight');
-    meta('property', 'og:image', pageMeta.image);
-    meta('name', 'twitter:card', pageMeta.image ? 'summary_large_image' : 'summary');
-    meta('name', 'twitter:title', pageMeta.title);
-    meta('name', 'twitter:description', pageMeta.description);
-    meta('name', 'twitter:image', pageMeta.image);
-
-    apply('link[rel="canonical"]', () => {
-      const el = document.createElement('link');
-      el.rel = 'canonical';
-      return el;
-    }, pageMeta.canonical);
-
-    // JSON-LD is replaced wholesale rather than patched: it is one blob per
-    // page and merging two pages' structured data would describe neither.
-    document.head.querySelector(`script[type="application/ld+json"][${MANAGED}]`)?.remove();
-    if (pageMeta.jsonLd) {
-      const script = document.createElement('script');
-      script.type = 'application/ld+json';
-      script.setAttribute(MANAGED, '');
-      script.textContent = JSON.stringify(pageMeta.jsonLd);
-      document.head.appendChild(script);
-    }
+    if (pageMeta) applyPageMeta(pageMeta);
   }, [pageMeta]);
 }
 
