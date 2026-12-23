@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { getDb } from "../lib/db.js";
 import { requireUserId, getSessionUserId } from "../lib/auth.js";
-import { isRateLimited } from "../lib/rateLimit.js";
+import { parseId, readJsonObject, RequestError } from "../lib/http.js";
+import { isRateLimited, retryAfterSeconds } from "../lib/rateLimit.js";
 import {
   getRelations,
   suppressRelation,
@@ -44,6 +45,9 @@ const CACHE_CONTROL = "public, s-maxage=86400, stale-while-revalidate=604800";
 const WARM_TMDB_ATTEMPTS = 3;
 const WARM_TMDB_BUDGET_MS = 9_000;
 
+// Units a suppression spends, keeping writes to 30 a minute.
+const SUPPRESS_COST = 4;
+
 const EMPTY_RELATIONS = {
   mustWatch: { before: [], after: [] },
   canWatch: [],
@@ -60,15 +64,6 @@ function sendJson(res: ServerResponse, status: number, body: unknown, cacheContr
   res.end(JSON.stringify(body ?? null));
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let data = "";
-    req.on("data", (chunk) => (data += chunk));
-    req.on("end", () => resolve(data));
-    req.on("error", reject);
-  });
-}
-
 /** Accepts { mediaType | media_type, tmdbId | tmdb_id } and returns null when
  *  either field is unusable, so a malformed body is a 400 rather than a write
  *  against a garbage key. */
@@ -76,9 +71,9 @@ function parseKey(raw: unknown): RelationKey | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
   const mediaType = value.mediaType ?? value.media_type;
-  const tmdbId = Number(value.tmdbId ?? value.tmdb_id);
+  const tmdbId = parseId(value.tmdbId ?? value.tmdb_id);
   if (mediaType !== "movie" && mediaType !== "tv") return null;
-  if (!Number.isFinite(tmdbId) || tmdbId <= 0) return null;
+  if (tmdbId === null) return null;
   return { tmdbId, mediaType };
 }
 
@@ -93,15 +88,17 @@ async function handleSuppress(req: IncomingMessage, res: ServerResponse) {
   // rate is a script filling user_relation_suppressions. 429 rather than a
   // silent empty answer, because the caller needs to know the write did not
   // land (see this file's header on why POST reports failure and GET doesn't).
-  if (isRateLimited(req)) {
+  if (isRateLimited(req, SUPPRESS_COST)) {
+    res.setHeader("Retry-After", String(retryAfterSeconds(req)));
     return sendJson(res, 429, { error: "too many requests" }, "no-store");
   }
 
   let body: Record<string, unknown>;
   try {
-    body = JSON.parse((await readBody(req)) || "{}");
-  } catch {
-    return sendJson(res, 400, { error: "body must be JSON" }, "no-store");
+    body = await readJsonObject(req);
+  } catch (err) {
+    if (err instanceof RequestError) return sendJson(res, err.status, { error: err.message }, "no-store");
+    return sendJson(res, 400, { error: "could not read the request" }, "no-store");
   }
 
   if (body.action !== "suppress") {
@@ -136,18 +133,19 @@ async function handleSuppress(req: IncomingMessage, res: ServerResponse) {
  * reads Postgres. The whole collection is written, not just this title's
  * neighbours, so one lookup warms the entire franchise.
  *
- * Returns true when something was written and the caller should re-read.
+ * "written" means the caller should re-read. "failed" means the answer already
+ * in hand may be missing a chain, so it must not be cached.
  */
 async function warmFromCollection(
   sql: ReturnType<typeof getDb>,
   key: RelationKey,
   current: TitleRelationsDTO,
-): Promise<boolean> {
+): Promise<"written" | "unchanged" | "failed"> {
   // TMDB has no collection concept for TV, and a title that already has a
   // chain needs nothing. Both are cheap outs before any network call.
-  if (key.mediaType !== "movie") return false;
-  if (current.mustWatch.before.length > 0 || current.mustWatch.after.length > 0) return false;
-  if (await hasFreshCollectionLookup(sql, key)) return false;
+  if (key.mediaType !== "movie") return "unchanged";
+  if (current.mustWatch.before.length > 0 || current.mustWatch.after.length > 0) return "unchanged";
+  if (await hasFreshCollectionLookup(sql, key)) return "unchanged";
 
   let collection;
   try {
@@ -160,19 +158,27 @@ async function warmFromCollection(
     // learned nothing" as "there is nothing" would hide a real franchise for
     // the whole TTL over one blip.
     console.error("[relations] collection warm failed", err);
-    return false;
+    return "failed";
   }
 
-  await recordCollectionLookup(sql, key, collection !== null);
-  if (collection === null) return false;
-
-  const { written, classification } = await writeCollectionChain(sql, collection.id, collection.parts);
-  if (written > 0) {
-    console.info(
-      `[relations] warmed collection ${collection.id} "${collection.name}" as ${classification} (${written} edges)`,
-    );
+  if (collection === null) {
+    await recordCollectionLookup(sql, key, false);
+    return "unchanged";
   }
-  return written > 0;
+
+  // Edges first, and both or neither: a lookup recorded without its edges
+  // would hide the franchise for the whole TTL.
+  const { written, classification } = await sql.begin(async (tx) => {
+    const result = await writeCollectionChain(tx, collection.id, collection.parts);
+    await recordCollectionLookup(tx, key, true);
+    return result;
+  });
+
+  if (written === 0) return "unchanged";
+  console.info(
+    `[relations] warmed collection ${collection.id} "${collection.name}" as ${classification} (${written} edges)`,
+  );
+  return "written";
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
@@ -183,8 +189,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   const url = new URL(req.url ?? "/", "http://localhost");
   const mediaType = url.searchParams.get("type");
-  const tmdbId = Number(url.searchParams.get("id"));
-  if ((mediaType !== "movie" && mediaType !== "tv") || !Number.isFinite(tmdbId) || tmdbId <= 0) {
+  const tmdbId = parseId(url.searchParams.get("id"));
+  if ((mediaType !== "movie" && mediaType !== "tv") || tmdbId === null) {
     return sendJson(res, 400, { error: "type (movie|tv) and id are required" }, "no-store");
   }
 
@@ -207,8 +213,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const sql = getDb();
     let relations = await getRelations(sql, key, depth, userId);
 
-    const warmed = await warmFromCollection(sql, key, relations);
-    if (warmed) relations = await getRelations(sql, key, depth, userId);
+    // Best effort: the relations already read are still a real answer.
+    const warmed = await warmFromCollection(sql, key, relations).catch((err) => {
+      console.error("[relations] collection warm failed", err);
+      return "failed" as const;
+    });
+    if (warmed === "written") relations = await getRelations(sql, key, depth, userId);
 
     // The CDN caches by URL, which carries no user identity — but this
     // payload isn't the same for everyone: a signed-in user's own
@@ -218,7 +228,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     // that same person once they're no longer the one populating the cache.
     // Only the userId === null (anonymous) response is the same for everyone
     // and safe to cache at the edge.
-    return sendJson(res, 200, relations, userId === null ? CACHE_CONTROL : "no-store");
+    //
+    // The cache is consulted before this function runs, so a signed-in reader
+    // must also ask at a URL no anonymous answer is ever stored under: that is
+    // what `viewer` marks (src/lib/relations.ts).
+    const shared = userId === null && !url.searchParams.has("viewer") && warmed !== "failed";
+    return sendJson(res, 200, relations, shared ? CACHE_CONTROL : "no-store");
   } catch (err) {
     console.error("[relations] lookup failed", err);
     return sendJson(res, 200, EMPTY_RELATIONS, "no-store");
