@@ -64,34 +64,54 @@ beforeEach(() => {
 describe("pickSearchMatch", () => {
   it("accepts a search match only within ±1 year and the same type", () => {
     const c = [ref("a", "movie", 2019), ref("b", "tv_show", 2024)];
-    expect(pickSearchMatch(c, { year: 2024, type: "tv_show" })?.entityId).toBe("b");
-    expect(pickSearchMatch(c, { year: 2022, type: "movie" })).toBeNull();
+    expect(pickSearchMatch(c, { title: "X", year: 2024, type: "tv_show" })?.entityId).toBe("b");
+    expect(pickSearchMatch(c, { title: "X", year: 2022, type: "movie" })).toBeNull();
   });
 
   it("treats exactly one year apart as a match and two as a miss", () => {
-    expect(pickSearchMatch([ref("a", "movie", 2023)], { year: 2024, type: "movie" })?.entityId).toBe("a");
-    expect(pickSearchMatch([ref("a", "movie", 2025)], { year: 2024, type: "movie" })?.entityId).toBe("a");
-    expect(pickSearchMatch([ref("a", "movie", 2026)], { year: 2024, type: "movie" })).toBeNull();
+    expect(pickSearchMatch([ref("a", "movie", 2023)], { title: "X", year: 2024, type: "movie" })?.entityId).toBe("a");
+    expect(pickSearchMatch([ref("a", "movie", 2025)], { title: "X", year: 2024, type: "movie" })?.entityId).toBe("a");
+    expect(pickSearchMatch([ref("a", "movie", 2026)], { title: "X", year: 2024, type: "movie" })).toBeNull();
   });
 
   it("rejects a candidate with no year when a year is wanted", () => {
-    expect(pickSearchMatch([ref("a", "movie", null)], { year: 2024, type: "movie" })).toBeNull();
+    expect(pickSearchMatch([ref("a", "movie", null)], { title: "X", year: 2024, type: "movie" })).toBeNull();
   });
 
   it("never guesses when the wanted year is unknown", () => {
     const c = [ref("a", "movie", 2024), ref("b", "movie", null)];
-    expect(pickSearchMatch(c, { year: null, type: "movie" })).toBeNull();
+    expect(pickSearchMatch(c, { title: "X", year: null, type: "movie" })).toBeNull();
   });
 
   it("prefers the closest year, then the earliest listed", () => {
     const c = [ref("far", "movie", 2023), ref("exact", "movie", 2024), ref("also-exact", "movie", 2024)];
-    expect(pickSearchMatch(c, { year: 2024, type: "movie" })?.entityId).toBe("exact");
+    expect(pickSearchMatch(c, { title: "X", year: 2024, type: "movie" })?.entityId).toBe("exact");
     const tie = [ref("first", "movie", 2023), ref("second", "movie", 2025)];
-    expect(pickSearchMatch(tie, { year: 2024, type: "movie" })?.entityId).toBe("first");
+    expect(pickSearchMatch(tie, { title: "X", year: 2024, type: "movie" })?.entityId).toBe("first");
+  });
+
+  it("requires the same name: a different title of the same year and type is not a match", () => {
+    const c = [ref("other", "movie", 2024, "Dune: Part Two"), ref("same", "movie", 2023, "Dune")];
+    expect(pickSearchMatch(c, { title: "Dune", year: 2024, type: "movie" })?.entityId).toBe("same");
+    expect(pickSearchMatch([c[0]], { title: "Dune", year: 2024, type: "movie" })).toBeNull();
+  });
+
+  it.each([
+    ["Amélie", "AMELIE"],
+    ["Mission: Impossible - Fallout", "Mission Impossible – Fallout"],
+    ["Fast & Furious", "Fast and Furious"],
+    ["जवान", "जवान"],
+  ])("ignores case, accents and punctuation: %s = %s", (title, name) => {
+    expect(pickSearchMatch([ref("a", "movie", 2024, name)], { title, year: 2024, type: "movie" })?.entityId).toBe("a");
+  });
+
+  it("does not collapse names that differ only in non-Latin vowel signs, or that are all punctuation", () => {
+    expect(pickSearchMatch([ref("a", "movie", 2024, "काल")], { title: "कल", year: 2024, type: "movie" })).toBeNull();
+    expect(pickSearchMatch([ref("a", "movie", 2024, "???")], { title: "!!!", year: 2024, type: "movie" })).toBeNull();
   });
 
   it("returns null for no candidates", () => {
-    expect(pickSearchMatch([], { year: 2024, type: "movie" })).toBeNull();
+    expect(pickSearchMatch([], { title: "X", year: 2024, type: "movie" })).toBeNull();
   });
 });
 
@@ -166,7 +186,7 @@ describe("resolveTitle", () => {
     tmdb.mockResolvedValue({ imdbId: "tt3", title: "Severance", year: "2022" });
     const { sql, upserts } = fakeSql();
     const { qloo, searchTitles } = fakeQloo({
-      searchTitles: async () => [ref("wrong", "movie", 2022), ref("q3", "tv_show", 2022)],
+      searchTitles: async () => [ref("wrong", "movie", 2022, "Severance"), ref("q3", "tv_show", 2022, "Severance")],
     });
     const r = await resolveTitle(sql, qloo, { tmdbId: 3, mediaType: "tv" }, NOW);
     expect(r).toEqual({ entityId: "q3", method: "search" });
@@ -177,17 +197,25 @@ describe("resolveTitle", () => {
   it("fetches the title lazily, once, when the IMDb id came from title_ratings and missed", async () => {
     tmdb.mockResolvedValue({ imdbId: "tt1", title: "Heat", year: "1995" });
     const { sql, upserts } = fakeSql({ title_ratings: [{ imdb_id: "tt1" }] });
-    const { qloo, searchTitles } = fakeQloo({ searchTitles: async () => [ref("q9", "movie", 1995)] });
+    const { qloo, searchTitles } = fakeQloo({ searchTitles: async () => [ref("q9", "movie", 1995, "Heat")] });
     expect(await resolveTitle(sql, qloo, key, NOW)).toEqual({ entityId: "q9", method: "search" });
     expect(tmdb).toHaveBeenCalledTimes(1);
     expect(searchTitles).toHaveBeenCalledWith("Heat", "movie");
     expect(upserts[0]).toMatchObject({ imdb_id: "tt1", method: "search" });
   });
 
+  it("caches a miss, not the neighbour, when the search only finds other titles", async () => {
+    tmdb.mockResolvedValue({ imdbId: "tt3", title: "Heat", year: "1995" });
+    const { sql, upserts } = fakeSql();
+    const { qloo } = fakeQloo({ searchTitles: async () => [ref("q8", "movie", 1995, "Heat Wave")] });
+    expect(await resolveTitle(sql, qloo, key, NOW)).toEqual({ entityId: null, reason: "not_in_qloo" });
+    expect(upserts[0]).toMatchObject({ qloo_entity_id: null, method: null, not_found: true });
+  });
+
   it("does not search without a year; the miss is cached", async () => {
     tmdb.mockResolvedValue({ imdbId: null, title: "Heat", year: null });
     const { sql, upserts } = fakeSql();
-    const { qloo } = fakeQloo({ searchTitles: async () => [ref("q9", "movie", 1995)] });
+    const { qloo } = fakeQloo({ searchTitles: async () => [ref("q9", "movie", 1995, "Heat")] });
     expect(await resolveTitle(sql, qloo, key, NOW)).toEqual({ entityId: null, reason: "no_imdb_and_no_match" });
     expect(upserts[0]).toMatchObject({ qloo_entity_id: null, method: null, not_found: true });
   });

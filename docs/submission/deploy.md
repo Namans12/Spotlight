@@ -248,6 +248,14 @@ DELETE FROM qloo_evidence;
 DELETE FROM qloo_entities WHERE not_found;
 ```
 
+Name-search matches must now also agree on the title. Rows matched by an earlier
+version checked only type and year, never expire, and may describe another title,
+so remove them once and let the next view or warm run look the titles up again:
+
+```sql
+DELETE FROM qloo_entities WHERE method = 'search';
+```
+
 Do this in the hackathon database after checking the target connection. Fresh
 databases do not need it. Rewarm affected cities after changing recipes or data.
 This also removes `board_rank` entries: their fixed-slate fingerprints distinguish

@@ -24,21 +24,32 @@ export function notFoundIsStale(resolvedAt: Date, now: Date): boolean {
   return now.getTime() - resolvedAt.getTime() > NOT_FOUND_RETRY_DAYS * DAY_MS;
 }
 
+/** A title reduced to what two catalogues should agree on: case, Latin accents,
+ *  punctuation and spacing dropped, "&" read as "and". Only the Latin combining
+ *  marks go: in other scripts the marks are vowels, and dropping them would make
+ *  different words equal. */
+function titleKey(title: string): string {
+  return title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/&/g, "and").replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+}
+
 /** Picks the search hit that is plausibly the same title. A name search is a
- *  guess, so it must agree on type and be within a year on release year (TMDB
- *  and Qloo disagree by a year around festival and regional releases). With no
+ *  guess, so it must agree on the name (see titleKey) and type, and be within a
+ *  year on release year (TMDB and Qloo disagree by a year around festival and
+ *  regional releases). With no
  *  year to check against it accepts nothing: a wrong entity would put another
  *  title's audience on the page, which is worse than showing none. Among
  *  acceptable hits the closest year wins, then the earlier in Qloo's order. */
 export function pickSearchMatch(
   cands: QlooEntityRef[],
-  want: { year: number | null; type: QlooType },
+  want: { title: string; year: number | null; type: QlooType },
 ): QlooEntityRef | null {
-  if (want.year === null) return null;
+  const wanted = titleKey(want.title);
+  if (want.year === null || !wanted) return null;
   let best: QlooEntityRef | null = null;
   let bestDistance = Infinity;
   for (const c of cands) {
-    if (c.type !== want.type || c.year === null) continue;
+    if (c.type !== want.type || c.year === null || titleKey(c.name) !== wanted) continue;
     const distance = Math.abs(c.year - want.year);
     if (distance <= 1 && distance < bestDistance) {
       best = c;
@@ -115,7 +126,7 @@ async function resolve(sql: EntitySql, qloo: QlooClient, key: TitleKey, now: Dat
   if (!found?.title) return miss(imdbId, "no_imdb_and_no_match");
   const year = found.year && /^\d{4}$/.test(found.year) ? Number(found.year) : null;
   const type: QlooType = key.mediaType === "movie" ? "movie" : "tv_show";
-  const match = pickSearchMatch(await qloo.searchTitles(found.title, type), { year, type });
+  const match = pickSearchMatch(await qloo.searchTitles(found.title, type), { title: found.title, year, type });
   if (match) {
     await record(imdbId, match.entityId, "search");
     return { entityId: match.entityId, method: "search" };
