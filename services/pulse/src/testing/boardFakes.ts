@@ -8,10 +8,12 @@ import type { BoardDeps } from "../board.js";
 import { fakeSql, newDb, type FakeDb, type Row } from "./fakes.js";
 
 export interface BoardDb extends FakeDb {
-  /** release_items rows (streaming), release_date as YYYY-MM-DD. */
-  releases: { tmdb_id: number; media_type: "movie" | "tv"; title: string; release_date: string; popularity?: number; poster_url?: string | null; providers?: string[] }[];
-  /** calendar_entries rows. */
-  calendar: { tmdb_id: number | null; media_type: "movie" | "tv" | null; title: string; release_date: string; entry_type: string; platform_or_distributor?: string | null }[];
+  /** release_items rows (streaming), release_date as YYYY-MM-DD. `evidence`
+   *  defaults to what the release bot writes for a verified regional date;
+   *  null is a row from before evidence was recorded. */
+  releases: { tmdb_id: number; media_type: "movie" | "tv"; title: string; release_date: string; popularity?: number; poster_url?: string | null; providers?: string[]; evidence?: Row | null }[];
+  /** calendar_entries rows; `origin` defaults to the hand-kept seed. */
+  calendar: { tmdb_id: number | null; media_type: "movie" | "tv" | null; title: string; release_date: string; entry_type: string; platform_or_distributor?: string | null; origin?: string; evidence?: Row | null; source_url?: string | null; language?: string }[];
   /** qloo_entities rows. */
   entities: Row[];
   /** title_locations rows for any city. */
@@ -22,27 +24,43 @@ export function newBoardDb(init: Partial<BoardDb> = {}): BoardDb {
   return { ...newDb(), releases: [], calendar: [], entities: [], titleLocations: [], ...init };
 }
 
+/** The evidence column of a release row whose date is verified for India, as JSON text. */
+export const VERIFIED_RELEASE = JSON.stringify({ region: "IN", date_source: "tmdb_regional_digital", provider_source: "tmdb_regional_availability" });
+const verifiedRelease = (r: { tmdb_id: number; media_type: string }): Row => ({
+  ...JSON.parse(VERIFIED_RELEASE),
+  source_url: `https://www.themoviedb.org/${r.media_type}/${r.tmdb_id}`, observed_at: "2026-10-20T00:00:00Z",
+});
+/** Tells lib/calendarDb.ts's month reads from every other statement on the same tables. */
+const isCalendarRead = (text: string) => text.includes("date_trunc('month', release_date::timestamp)");
+/** The first day of each calendar month read so far, in order. */
+export const monthsRead = (db: BoardDb): string[] =>
+  db.calls.filter((c) => c.text.includes("FROM release_items") && isCalendarRead(c.text)).map((c) => String(c.values[1]));
 const inMonth = (date: string, month: string) => date.startsWith(month);
 
 export function boardSql(db: BoardDb) {
   const base = fakeSql(db) as unknown as (s: TemplateStringsArray, ...v: unknown[]) => Promise<Row[]>;
   return ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join("?").replace(/\s+/g, " ").trim();
-    if (text.includes("FROM release_items") && text.includes("DISTINCT ON")) {
+    // The two reads of lib/calendarDb.ts's getCalendarMonth. Only the filters
+    // that decide which rows a visitor may see are repeated here.
+    if (text.includes("FROM release_items") && isCalendarRead(text)) {
       db.calls.push({ text, values });
-      const month = String(values[0]).slice(0, 7);
-      return Promise.resolve(db.releases.filter((r) => inMonth(r.release_date, month)).map((r) => ({
-        tmdb_id: String(r.tmdb_id), media_type: r.media_type, title: r.title, language: "en", release_date: r.release_date,
-        rating: null, poster_url: r.poster_url ?? null, overview: "", providers: r.providers ?? ["Netflix"],
-      })));
+      const [region, monthStart] = values as string[];
+      return Promise.resolve(db.releases.map((r) => ({ ...r, evidence: r.evidence === undefined ? verifiedRelease(r) : r.evidence }))
+        .filter((r) => inMonth(r.release_date, monthStart.slice(0, 7)) && r.evidence?.region === region && r.evidence.date_source === "tmdb_regional_digital")
+        .map((r) => ({
+          tmdb_id: String(r.tmdb_id), media_type: r.media_type, title: r.title, language: "en", release_date: r.release_date,
+          rating: null, poster_url: r.poster_url ?? null, overview: "", providers: r.providers ?? ["Netflix"], evidence: r.evidence,
+        })));
     }
-    if (text.includes("FROM calendar_entries")) {
+    if (text.includes("FROM calendar_entries") && isCalendarRead(text)) {
       db.calls.push({ text, values });
       const month = String(values[0]).slice(0, 7);
-      return Promise.resolve(db.calendar.filter((r) => inMonth(r.release_date, month)).map((r) => ({
-        release_date: r.release_date, title: r.title, language: "en", entry_type: r.entry_type, is_theatrical: true,
+      return Promise.resolve(db.calendar.filter((r) => inMonth(r.release_date, month)).map((r, id) => ({
+        id, origin: r.origin ?? "csv_seed", release_date: r.release_date, title: r.title, language: r.language ?? "en", entry_type: r.entry_type,
         platform_or_distributor: r.platform_or_distributor ?? null, tmdb_id: r.tmdb_id === null ? null : String(r.tmdb_id),
         media_type: r.media_type, details: null, poster_url: null, origin_region: null, origin_release_date: null,
+        event_region: r.evidence?.region ?? null, evidence: r.evidence ?? null, source: null, source_url: r.source_url ?? null, observation_fingerprint: null,
       })));
     }
     if (text.includes("MAX(popularity)") && text.includes("FROM release_items")) {

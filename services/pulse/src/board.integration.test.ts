@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import postgres from "postgres";
+import { VERIFIED_RELEASE } from "./testing/boardFakes.js";
 import { buildBoard, listCandidates } from "./board.js";
 import { getCity } from "./cities.js";
 
@@ -23,8 +24,8 @@ describe.skipIf(!url)("board against Postgres", () => {
     await sql`DELETE FROM qloo_evidence WHERE entity_id = 'q-board-int'`;
   };
   const release = (id: number, title: string, date: string, popularity: number) => sql`
-    INSERT INTO release_items (tmdb_id, media_type, title, language, release_date, popularity, tmdb_url, section, window_kind, window_start, window_end, generated_at, providers)
-    VALUES (${id}, 'movie', ${title}, 'en', ${date}, ${popularity}, 'https://example.invalid', 'english', 'coming_up', '2026-10-01', '2026-11-30', now(), ARRAY['Netflix'])`;
+    INSERT INTO release_items (tmdb_id, media_type, title, language, release_date, popularity, tmdb_url, section, window_kind, window_start, window_end, generated_at, providers, evidence)
+    VALUES (${id}, 'movie', ${title}, 'en', ${date}, ${popularity}, 'https://example.invalid', 'english', 'coming_up', '2026-10-01', '2026-11-30', now(), ARRAY['Netflix'], ${VERIFIED_RELEASE}::text::jsonb)`;
 
   beforeAll(async () => {
     await cleanup();

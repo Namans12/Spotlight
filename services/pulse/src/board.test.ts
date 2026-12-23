@@ -3,7 +3,7 @@ import type { EvidenceSection, HeatCell } from "../../../shared/types/pulse.js";
 import { buildBoard, listCandidates } from "./board.js";
 import { rankKey } from "./boardRank.js";
 import { getCity } from "./cities.js";
-import { boardSql, newBoardDb, seedEvidence, type BoardDb } from "./testing/boardFakes.js";
+import { boardSql, monthsRead, newBoardDb, seedEvidence, type BoardDb } from "./testing/boardFakes.js";
 
 const delhi = getCity("delhi")!;
 // 11:30 on 21 Oct in India. The window is 18 Oct .. 4 Nov.
@@ -36,12 +36,11 @@ describe("listCandidates", () => {
     const db = newBoardDb({ releases: [rel(1, "2026-10-30"), rel(2, "2026-11-02")] });
     const out = await listCandidates(boardSql(db), delhi, TODAY);
     expect(out.map((c) => c.card.tmdbId).sort()).toEqual([1, 2]);
-    const months = db.calls.filter((c) => c.text.includes("DISTINCT ON")).map((c) => c.values[0]);
-    expect(months).toEqual(["2026-10-01", "2026-11-01"]);
+    expect(monthsRead(db)).toEqual(["2026-10-01", "2026-11-01"]);
     // A window inside one month reads one month.
     const db2 = newBoardDb({ releases: [rel(1, "2026-10-12")] });
     await listCandidates(boardSql(db2), delhi, new Date("2026-10-10T06:00:00Z"));
-    expect(db2.calls.filter((c) => c.text.includes("DISTINCT ON")).map((c) => c.values[0])).toEqual(["2026-10-01"]);
+    expect(monthsRead(db2)).toEqual(["2026-10-01"]);
   });
 
   it("spans a year end", async () => {

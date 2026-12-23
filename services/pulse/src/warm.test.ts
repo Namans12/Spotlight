@@ -3,7 +3,7 @@ import type { EvidenceSection } from "../../../shared/types/pulse.js";
 import { getCity } from "./cities.js";
 import { buildBoard } from "./board.js";
 import type { Resolution } from "./resolve.js";
-import { boardSql, newBoardDb, seedEvidence, type BoardDb } from "./testing/boardFakes.js";
+import { boardSql, newBoardDb, seedEvidence, type BoardDb, monthsRead } from "./testing/boardFakes.js";
 import { fixtureDeps } from "./testing/fakes.js";
 import { createHarnessQlooClient } from "./qloo/client.js";
 import type { HarnessTransport } from "./qloo/harness.js";
@@ -253,7 +253,7 @@ describe("warmCities", () => {
     const s = setup();
     await warmCities(s.deps);
     const prewarmed = (await import("./cities.js")).allCities().filter((c) => c.prewarm).length;
-    expect(s.db.calls.filter((c) => c.text.includes("DISTINCT ON") && String(c.values[0]).startsWith("2026-10"))).toHaveLength(prewarmed * 2);
+    expect(monthsRead(s.db).filter((m) => m.startsWith("2026-10"))).toHaveLength(prewarmed * 2);
   });
 });
 

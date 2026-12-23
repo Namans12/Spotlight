@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
+import { VERIFIED_RELEASE } from "../testing/boardFakes.js";
 import { isKnownTitle } from "./titles.js";
 
 // Real-database check of the known-title gate against each table it reads
@@ -17,8 +18,8 @@ describe.skipIf(!url)("isKnownTitle against Postgres", () => {
   };
   beforeAll(async () => {
     await cleanup();
-    await sql`INSERT INTO release_items (tmdb_id, media_type, title, language, release_date, tmdb_url, section, window_kind, window_start, window_end, generated_at)
-      VALUES (${REL}, 'movie', 'Pulse Test Rel', 'en', '2026-12-12', 'https://example.invalid', 'english', 'coming_up', '2026-12-01', '2026-12-31', now())`;
+    await sql`INSERT INTO release_items (tmdb_id, media_type, title, language, release_date, tmdb_url, section, window_kind, window_start, window_end, generated_at, evidence)
+      VALUES (${REL}, 'movie', 'Pulse Test Rel', 'en', '2026-12-12', 'https://example.invalid', 'english', 'coming_up', '2026-12-01', '2026-12-31', now(), ${VERIFIED_RELEASE}::text::jsonb)`;
     await sql`INSERT INTO calendar_entries (release_date, title, entry_type, tmdb_id, media_type)
       VALUES ('2026-12-12', 'Pulse Test Cal A', 'movie', ${CAL_MEDIA}, 'movie'), ('2026-12-12', 'Pulse Test Cal B', 'show', ${CAL_NULL_SHOW}, NULL)`;
     await sql`INSERT INTO qloo_entities (tmdb_id, media_type, qloo_entity_id, method, not_found)

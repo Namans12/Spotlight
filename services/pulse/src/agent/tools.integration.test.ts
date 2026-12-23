@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
+import { VERIFIED_RELEASE } from "../testing/boardFakes.js";
 import { buildTools, type AgentToolDeps } from "./tools.js";
 import { createFixtureClient } from "../qloo/fixtures.js";
 
@@ -20,8 +21,8 @@ describe.skipIf(!url)("agent SQL tools against Postgres", () => {
     await sql`DELETE FROM calendar_entries WHERE tmdb_id BETWEEN ${BASE} AND ${LAST} OR title = 'Zzqx Frobnicate No Id'`;
   };
   const release = (id: number, title: string, mediaType: "movie" | "tv" = "movie", window = "out_now", section = "english", date = "2026-10-22", providers: string[] = ["Netflix"]) => sql`
-    INSERT INTO release_items (tmdb_id, media_type, title, language, release_date, tmdb_url, providers, section, window_kind, window_start, window_end, generated_at)
-    VALUES (${id}, ${mediaType}, ${title}, 'en', ${date}::date, 'https://example.test/x', ${providers}, ${section}, ${window}, '2026-10-01', '2026-11-30', now())`;
+    INSERT INTO release_items (tmdb_id, media_type, title, language, release_date, tmdb_url, providers, section, window_kind, window_start, window_end, generated_at, evidence)
+    VALUES (${id}, ${mediaType}, ${title}, 'en', ${date}::date, 'https://example.test/x', ${providers}, ${section}, ${window}, '2026-10-01', '2026-11-30', now(), ${VERIFIED_RELEASE}::text::jsonb)`;
   const calendar = (id: number | null, title: string, entryType = "Movie", mediaType: string | null = null, date = "2026-10-25") => sql`
     INSERT INTO calendar_entries (release_date, title, entry_type, tmdb_id, media_type, platform_or_distributor)
     VALUES (${date}::date, ${title}, ${entryType}, ${id}, ${mediaType}, 'PVR')`;
