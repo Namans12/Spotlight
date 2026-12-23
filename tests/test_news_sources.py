@@ -230,3 +230,8 @@ def test_republic_world_is_a_configured_index():
 )
 def test_trailing_date_parenthetical_is_stripped_but_real_ones_survive(raw, expected):
     assert ns._strip_title(raw) == expected
+
+
+def test_roundup_links_resolve_protocol_relative_urls():
+    html = '<a href="//cdn.example.com/new-ott-releases-this-week">x</a>'
+    assert ns._roundup_links("https://example.com/section", html) == ["https://cdn.example.com/new-ott-releases-this-week"]

@@ -75,20 +75,38 @@ export async function getWatchlistState(sql: postgres.Sql, userId: number): Prom
   return state;
 }
 
+/** Serialises one account's placements. Two instances handling the same title
+ *  at once would otherwise both purge nothing and then both insert. Held until
+ *  the transaction ends. */
+async function lockPlacements(tx: postgres.TransactionSql, userId: number): Promise<void> {
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`watchlist:${userId}`}, 0))`;
+}
+
+/** The foreign key only proves a list exists, not whose it is. */
+async function ownsList(tx: postgres.TransactionSql, userId: number, listId: number): Promise<boolean> {
+  const rows = await tx`SELECT 1 FROM custom_lists WHERE id = ${listId} AND user_id = ${userId} FOR KEY SHARE`;
+  return rows.length > 0;
+}
+
 /** Purge-then-insert: removes any existing placement of this title across ALL
  * of THIS USER's buckets (mirrors the old client-side purgeFromAll — one
  * active placement per title, per user), then inserts the new row at the end
  * of its target bucket. The purge is user-scoped — without that, adding a
- * film to your own watchlist would delete it from every other user's. */
+ * film to your own watchlist would delete it from every other user's.
+ *
+ * Null when the target custom list is not this user's. */
 export async function addWatchlistItem(
   sql: postgres.Sql,
   userId: number,
   body: AddWatchlistItemBody,
-): Promise<WatchlistItemDTO> {
+): Promise<WatchlistItemDTO | null> {
   return sql.begin(async (tx) => {
+    await lockPlacements(tx, userId);
+    const listId = body.bucket === "custom" ? body.listId ?? null : null;
+    if (listId !== null && !(await ownsList(tx, userId, listId))) return null;
+
     await tx`DELETE FROM watchlist_items WHERE user_id = ${userId} AND tmdb_id = ${body.tmdbId} AND media_type = ${body.mediaType}`;
 
-    const listId = body.bucket === "custom" ? body.listId ?? null : null;
     const [{ next_order }] = await tx`
       SELECT COALESCE(MAX(sort_order) + 1, 0) AS next_order
       FROM watchlist_items
@@ -123,6 +141,9 @@ export async function moveWatchlistItem(
   listId: number | null,
 ): Promise<WatchlistItemDTO | null> {
   return sql.begin(async (tx) => {
+    await lockPlacements(tx, userId);
+    if (listId !== null && !(await ownsList(tx, userId, listId))) return null;
+
     const existing = await tx`SELECT tmdb_id, media_type FROM watchlist_items WHERE id = ${dbId} AND user_id = ${userId}`;
     if (existing.length === 0) return null;
     const { tmdb_id, media_type } = existing[0];

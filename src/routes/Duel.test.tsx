@@ -46,4 +46,21 @@ describe('Duel discovery', () => {
   expect(await screen.findAllByRole('button', { name: /^Title/ })).toHaveLength(2);
   expect(screen.queryByText('Title 99')).not.toBeInTheDocument();
  });
+ it('keeps the result on screen after it is added to the watchlist', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const app = () => <QueryClientProvider client={client}><MemoryRouter><Duel /></MemoryRouter></QueryClientProvider>;
+  const user = userEvent.setup(); const view = render(app());
+  await user.click(screen.getByRole('button', { name: /Movies/ }));
+  for (let round = 1; round <= 5; round++) {
+   await screen.findByText(`${round} of 5`);
+   await user.click((await screen.findAllByRole('button', { name: /^Title/ }))[0]);
+  }
+  await screen.findByRole('heading', { name: 'Title 100' });
+  // A new save becomes the seed for recommendations, which then load.
+  vi.mocked(getYouMayAlsoLike).mockReturnValue(new Promise(() => {}));
+  state.watchlist = [{ ...movie(100), dbId: 1, addedAt: 5 }] as never;
+  view.rerender(app());
+  expect(screen.getByRole('heading', { name: 'Title 100' })).toBeInTheDocument();
+  state.watchlist = [];
+ });
 });

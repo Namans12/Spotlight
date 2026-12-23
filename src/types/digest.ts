@@ -17,6 +17,7 @@ export interface ReleaseItem {
   rating?: number;
   providers?: string[];
   tmdbUrl?: string;
+  originalLanguage?: string;
   evidence?: ReleaseEvidenceDTO | null;
 }
 
@@ -35,6 +36,8 @@ export function fromDigestDTO(dto: ReleaseItemDTO): ReleaseItem {
     rating: dto.rating ?? undefined,
     providers: dto.providers,
     tmdbUrl: dto.tmdb_url,
+    // The digest writes "unknown" where the app says nothing at all.
+    originalLanguage: dto.language === "unknown" ? "" : dto.language,
     // Cached older API payloads have no provenance; show an explicit unknown state.
     evidence: dto.evidence ?? {},
   };
@@ -53,7 +56,7 @@ export function toMovie(item: ReleaseItem): Movie {
     backdropPath: null,
     overview: item.overview ?? "",
     voteAverage: item.rating ?? 0,
-    originalLanguage: "",
+    originalLanguage: item.originalLanguage ?? "",
   };
 }
 
@@ -67,5 +70,6 @@ export function fromMovie(movie: Movie): ReleaseItem {
     overview: movie.overview,
     rating: movie.voteAverage || undefined,
     tmdbUrl: tmdbUrlFor(movie.mediaType, movie.id),
+    originalLanguage: movie.originalLanguage,
   };
 }

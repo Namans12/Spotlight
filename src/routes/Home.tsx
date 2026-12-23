@@ -5,13 +5,15 @@ import { fetchDigest } from '@/lib/api';
 import { fromDigestDTO } from '@/types/digest';
 import { SECTION_ORDER, allProviders, matchesFilters } from '@/lib/digest';
 import { FiltersBar, type SectionFilter } from '@/components/release/FiltersBar';
+import { PosterGridSkeleton } from '@/components/release/PosterGridSkeleton';
+import { LoadError } from '@/components/system/LoadError';
 import { SectionBlock } from '@/components/release/SectionBlock';
 import { Toolbar } from '@/components/layout/Toolbar';
 import { Segmented } from '@/components/ui/segmented';
 import { useMediaScope } from '@/hooks/useMediaScope';
 import { useRatings } from '@/hooks/useRatings';
 import { formatDayMonthYear } from '@/lib/utils';
-import { Loader2, PlayCircle, CalendarClock } from 'lucide-react';
+import { PlayCircle, CalendarClock } from 'lucide-react';
 
 type WindowKey = 'out_now' | 'coming_up';
 
@@ -25,7 +27,7 @@ export default function Home() {
   const [mediaType] = useMediaScope();
 
   const windowKey: WindowKey = params.get('window') === 'coming_up' ? 'coming_up' : 'out_now';
-  const section = (params.get('section') as SectionFilter) || 'all';
+  const section: SectionFilter = SECTION_ORDER.find((s) => s === params.get('section')) ?? 'all';
   // Comma-joined in the URL so a deep link can carry more than one platform
   // (e.g. ?platform=Netflix,Hulu) the same way the Calendar language filter does.
   const selectedPlatforms = useMemo(() => {
@@ -33,7 +35,7 @@ export default function Home() {
     return raw ? raw.split(',').filter(Boolean) : [];
   }, [params]);
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['digest', 'current'],
     queryFn: fetchDigest,
     staleTime: 10 * 60_000,
@@ -116,11 +118,11 @@ export default function Home() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4 rounded-2xl bg-gradient-to-br from-accent/10 to-transparent p-5 sm:p-7">
+      <header className="flex flex-wrap items-end justify-between gap-4 rounded-2xl bg-gradient-to-br from-accent/10 to-transparent p-4 sm:p-7">
         <div className="space-y-2"><p className="text-xs uppercase tracking-widest text-accent">Your next watch starts here</p>
-        <h1 className="font-display text-3xl font-bold">Fresh releases. Great nights.</h1>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold">Fresh releases. Great nights.</h1>
         <p className="text-sm text-muted-foreground">Explore this week, or find something that fits your mood.</p></div>
-        <Link to="/tonight" className="rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground">Find my next watch</Link>
+        <Link to="/tonight" className="rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition-all hover:brightness-110">Find my next watch</Link>
       </header>
       {/* Filters stay mounted through loading and error states, so the strip
           under the topbar never appears and disappears between fetches. */}
@@ -143,15 +145,15 @@ export default function Home() {
       </Toolbar>
 
       {isLoading && (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="animate-spin text-accent" size={28} />
-        </div>
+        <PosterGridSkeleton />
       )}
 
       {(error || (!isLoading && !data)) && (
-        <p className="py-20 text-center text-sm text-muted-foreground">
-          Could not load releases yet. The next scheduled run will populate this dashboard.
-        </p>
+        <LoadError
+          message="Could not load this week’s releases. Check your connection and try again."
+          onRetry={refetch}
+          retrying={isFetching}
+        />
       )}
 
       {data && win && (

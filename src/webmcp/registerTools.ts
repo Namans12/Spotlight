@@ -6,6 +6,7 @@ import { searchMovies } from '@/lib/tmdb';
 import { fetchDigest, fetchCalendarMonth } from '@/lib/api';
 import { fetchTitleDetail, titleDetailToMovie } from '@/lib/tmdbDetail';
 import { fetchRelations, suppressRelation, relatedToMovie, MAX_DEPTH } from '@/lib/relations';
+import { SESSION_KEY, sessionQueryOptions, setSessionUser, type SessionResponse, type SessionUser } from '@/lib/session';
 import * as watchlistApi from '@/lib/watchlistApi';
 import { DEMO_GUEST_ENABLED } from './demoGuest';
 
@@ -23,18 +24,22 @@ import { DEMO_GUEST_ENABLED } from './demoGuest';
 // first" instead, in words the agent can relay.
 
 const WATCHLIST_KEY = ['watchlist'];
-const AUTH_KEY = ['auth', 'session'];
 
-interface SessionUser {
-  id: number;
-  email: string;
-  displayName: string;
-  avatarUrl: string | null;
+/** For reads that work either way but leave out what this person hid. */
+async function isSignedIn(queryClient: QueryClient): Promise<boolean> {
+  const session = await queryClient.fetchQuery(sessionQueryOptions(queryClient)).catch(() => null);
+  return session?.authenticated ?? false;
 }
 
 async function ensureAuthenticated(queryClient: QueryClient): Promise<void> {
-  const session = queryClient.getQueryData<{ authenticated: boolean }>(AUTH_KEY);
-  if (session?.authenticated) return;
+  if (queryClient.getQueryData<SessionResponse>(SESSION_KEY)?.authenticated) return;
+
+  // Asked, not assumed: a tool called while the page is still loading would
+  // otherwise tell someone who is signed in to sign in.
+  const session = await queryClient.fetchQuery(sessionQueryOptions(queryClient)).catch(() => {
+    throw new Error('Could not check whether you are signed in. Try again in a moment.');
+  });
+  if (session.authenticated) return;
 
   // On a deployment without the shared demo account (DEMO_GUEST unset — see
   // lib/usersDb.ts guestSessionsEnabled), there is no session to start
@@ -51,7 +56,7 @@ async function ensureAuthenticated(queryClient: QueryClient): Promise<void> {
   });
   if (!res.ok) throw new Error('Could not start a session for this action.');
   const data: { user: SessionUser } = await res.json();
-  queryClient.setQueryData(AUTH_KEY, { authenticated: true, user: data.user });
+  await setSessionUser(queryClient, data.user);
 }
 
 function invalidateWatchlist(queryClient: QueryClient) {
@@ -309,7 +314,7 @@ export async function registerSpotlightTools(queryClient: QueryClient, signal: A
         const movie = await resolveTitle(requireString(title, 'title'), mediaType as 'movie' | 'tv' | undefined);
         if (!movie) return { ok: false, message: `Couldn't find "${title}" in the catalog.` };
 
-        const relations = await fetchRelations(movie.mediaType, movie.id, MAX_DEPTH);
+        const relations = await fetchRelations(movie.mediaType, movie.id, MAX_DEPTH, await isSignedIn(queryClient));
         const before = relations?.mustWatch.before ?? [];
         const after = relations?.mustWatch.after ?? [];
 
@@ -361,7 +366,7 @@ export async function registerSpotlightTools(queryClient: QueryClient, signal: A
         const movie = await resolveTitle(requireString(title, 'title'), mediaType as 'movie' | 'tv' | undefined);
         if (!movie) return { ok: false, message: `Couldn't find "${title}" in the catalog.` };
 
-        const relations = await fetchRelations(movie.mediaType, movie.id, MAX_DEPTH);
+        const relations = await fetchRelations(movie.mediaType, movie.id, MAX_DEPTH, true);
         const before = relations?.mustWatch.before ?? [];
         const after = relations?.mustWatch.after ?? [];
         const chain: Movie[] = await enrichChain([...before.map(relatedToMovie), movie, ...after.map(relatedToMovie)]);
@@ -372,7 +377,11 @@ export async function registerSpotlightTools(queryClient: QueryClient, signal: A
 
         const state = await watchlistApi.fetchWatchlistState();
         const watchedKeys = new Set(state.watched.map(titleKey));
-        const onListKeys = new Set([...state.watchlist, ...state.watchLater].map(titleKey));
+        // Custom lists count: a title lives in one place, so adding it here
+        // would quietly take it out of the list it was filed in.
+        const onListKeys = new Set(
+          [...state.watchlist, ...state.watchLater, ...Object.values(state.customListItems).flat()].map(titleKey),
+        );
 
         const added: string[] = [];
         const alreadyWatched: string[] = [];
@@ -455,8 +464,19 @@ export async function registerSpotlightTools(queryClient: QueryClient, signal: A
         const movie = await resolveTitle(requireString(title, 'title'));
         if (!movie) return { ok: false, message: `Couldn't find "${title}" in the catalog.` };
 
+        const target = bucket === 'watchLater' ? 'watchLater' : 'watchlist';
         try {
-          await watchlistApi.addWatchlistItem(movieToBody(movie, (bucket as Bucket) || 'watchlist'));
+          // Adding moves a title from wherever it is, so look first: an agent
+          // told to add something should not un-watch it on the way.
+          const state = await watchlistApi.fetchWatchlistState();
+          const isThis = (i: WatchlistItemDTO) => titleKey(i) === titleKey(movie);
+          if (state.watched.some(isThis)) {
+            return { ok: false, alreadyWatched: true, message: `${movie.title} is already marked as watched, so it was left there.` };
+          }
+          if (state[target].some(isThis)) {
+            return { ok: true, alreadyOnList: true, message: `${movie.title} is already on that list.` };
+          }
+          await watchlistApi.addWatchlistItem(movieToBody(movie, target));
         } catch (err) {
           return { ok: false, message: err instanceof Error ? err.message : 'Could not add that title.' };
         }
@@ -612,7 +632,8 @@ function registerDynamicTools(modelContext: ModelContext, queryClient: QueryClie
   sync(queryClient.getQueryData<WatchlistState>(WATCHLIST_KEY));
   const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
     if (event.query.queryKey.length === 1 && event.query.queryKey[0] === 'watchlist') {
-      sync(event.query.state.data as WatchlistState | undefined);
+      // A removed query still carries its last data; the list itself is gone.
+      sync(event.type === 'removed' ? undefined : (event.query.state.data as WatchlistState | undefined));
     }
   });
   parentSignal.addEventListener('abort', unsubscribe);

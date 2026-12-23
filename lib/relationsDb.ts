@@ -1,12 +1,9 @@
 import type postgres from "postgres";
 import { planCollection, type CollectionPart } from "../shared/collectionShapes.js";
 
-// postgres.js is generic over its own row type and the library's own examples
-// use `any` for it. Named once here so the eleven signatures in this file that
-// take a client don't each restate it — and so extracting a helper doesn't add
-// another lint exception.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Db = postgres.Sql<any>;
+// What a client and an open transaction have in common, so a caller can group
+// several of these into one transaction.
+type Db = postgres.ISql;
 
 // Read layer for title_relations (migrations/0003_title_relations.sql).
 //

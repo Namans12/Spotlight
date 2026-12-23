@@ -1,0 +1,111 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { callHandler } from './testHttp';
+import handler from '../api/tmdb/[...path]';
+import { __rateLimitInternals, __resetRateLimitForTests } from './rateLimit';
+
+const SHORT = 'public, s-maxage=30, stale-while-revalidate=60';
+const get = (path: string, headers = {}) => callHandler(handler, `/api/tmdb/${path}`, { headers });
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+beforeEach(() => {
+  __resetRateLimitForTests();
+  vi.stubEnv('TMDB_API_KEY', 'test-key');
+  vi.stubGlobal('fetch', vi.fn(async () => reply({ results: [], cast: [], crew: [] })));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe('discover by person', () => {
+  it('looks up only a handful of people however many ids it is given', async () => {
+    const ids = Array.from({ length: 500 }, (_, i) => i + 1).join('|');
+    await get(`discover?type=tv&cast=${encodeURIComponent(ids)}`);
+    expect(fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it('ignores repeated and malformed ids', async () => {
+    await get(`discover?type=tv&cast=${encodeURIComponent('7|7|abc|-1|1.5')}`);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a TMDB failure', () => {
+  it('is not cached as an empty filmography', async () => {
+    vi.mocked(fetch).mockImplementation(async () => reply({}, 429));
+    const res = await get('discover?type=tv&cast=5');
+    expect(res.status).toBe(500);
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  it('is only briefly cached when it emptied part of "you may also like"', async () => {
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      String(url).includes('/similar') ? reply({}, 429) : reply({ results: [] }),
+    );
+    expect((await get('you-may-also-like?type=movie&id=603')).headers['cache-control']).toBe(SHORT);
+    vi.mocked(fetch).mockImplementation(async () => reply({ results: [] }));
+    expect((await get('you-may-also-like?type=movie&id=603')).headers['cache-control']).toContain('s-maxage=3600');
+  });
+
+  it('answers before the platform timeout when TMDB hangs', async () => {
+    vi.useFakeTimers();
+    // AbortSignal.timeout is not covered by fake timers.
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new Error('timeout')), ms);
+      return controller.signal;
+    });
+    vi.mocked(fetch).mockImplementation(
+      (_url, init) => new Promise((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason))),
+    );
+    for (const path of ['search?q=x', 'you-may-also-like?type=movie&id=603']) {
+      let done = false;
+      const pending = get(path).then(() => (done = true));
+      await vi.advanceTimersByTimeAsync(13_000);
+      expect(done, path).toBe(true);
+      await pending;
+    }
+  });
+});
+
+describe('bad requests', () => {
+  it.each(['detail?type=movie', 'credits?type=movie&id=1.5', 'you-may-also-like?type=tv&id=0', 'person?id=abc'])(
+    'answers 400 without calling TMDB for %s',
+    async (path) => {
+      expect((await get(path)).status).toBe(400);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reports a title TMDB does not know as not found, not as an outage', async () => {
+    vi.mocked(fetch).mockImplementation(async () => reply({}, 404));
+    for (const path of ['detail?type=movie&id=9', 'credits?type=tv&id=9', 'person?id=9']) {
+      expect((await get(path)).status).toBe(404);
+    }
+  });
+});
+
+describe('rate limiting', () => {
+  const from = { 'x-forwarded-for': '203.0.113.5' };
+
+  it('leaves room for quick browsing', async () => {
+    for (let i = 0; i < 60; i += 1) expect((await get('trending', from)).status).toBe(200);
+  });
+
+  it('charges more for the requests that fan out, and says when to come back', async () => {
+    let allowed = 0;
+    let res = await get('you-may-also-like?type=movie&id=603', from);
+    while (res.status === 200) {
+      allowed += 1;
+      res = await get('you-may-also-like?type=movie&id=603', from);
+    }
+    expect(allowed).toBeLessThan(__rateLimitInternals.MAX_REQUESTS_PER_WINDOW / 2);
+    expect(res.status).toBe(429);
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+    expect(Number(res.headers['retry-after'])).toBeLessThanOrEqual(60);
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+});

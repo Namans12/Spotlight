@@ -37,6 +37,14 @@ export function Segmented<T extends string>({
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [indicator, setIndicator] = useState({ left: 0, width: 0 });
+  // Turned on a frame after the first measurement, so the indicator appears in
+  // place. Keying this off the width instead animated it open from zero on
+  // every page load, leaving the active label dark on dark until it arrived.
+  const [animate, setAnimate] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setAnimate(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   const activeIndex = Math.max(
     0,
@@ -77,8 +85,7 @@ export function Segmented<T extends string>({
         style={{
           width: indicator.width,
           transform: `translateX(${indicator.left}px)`,
-          // Nothing to slide from on the first paint, so don't animate into place.
-          transition: indicator.width
+          transition: animate
             ? `transform var(--dur-enter) var(--ease-emphasized), width var(--dur-enter) var(--ease-emphasized)`
             : 'none',
         }}

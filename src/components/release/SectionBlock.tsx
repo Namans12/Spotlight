@@ -23,7 +23,7 @@ export function SectionBlock({ section, items, filters, linkBase, ratingFor }: S
         <h2 className="font-display text-base font-bold text-foreground">{SECTION_LABELS[section]}</h2>
         <span className="text-xs text-muted-foreground">{filtered.length}</span>
       </div>
-      <div className="space-y-4">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-6 sm:gap-x-8">
         {groupByProvider(filtered).map(([provider, providerItems]) => (
           <ProviderGroup key={provider} provider={provider} items={providerItems} linkBase={linkBase} ratingFor={ratingFor} />
         ))}

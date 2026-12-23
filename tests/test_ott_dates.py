@@ -364,3 +364,13 @@ def test_provider_types_preserve_region_and_monetization():
     details['watch/providers']['results']['US'] = {'flatrate': [{'provider_name': 'Hulu'}]}
     evidence = rb.regional_movie_evidence(details, 'IN', '2026-08-19')
     assert evidence.provider_types == {'Netflix': ['subscription', 'ad-supported']}
+
+
+def test_a_configured_language_without_a_named_section_keeps_news_working():
+    """LANGUAGES=hi,en,ta raised KeyError, and the caller swallows that, so one
+    extra language switched off news discovery altogether."""
+    det = dict(movie_payload(movie_id=5, title="Leo", digital_in="2026-08-21"), original_language="ta")
+    tmdb = FakeTmdb(search={"Leo": [dict(det, media_type="movie")]}, movies={5: det})
+    buckets = rb.enrich_news_candidates(
+        tmdb, [Candidate("Leo", None)], ["hi", "en", "ta"], date(2026, 8, 19), date(2026, 8, 21), date(2026, 8, 27))
+    assert [i.title for i in buckets["coming_up"]["ta"]] == ["Leo"]

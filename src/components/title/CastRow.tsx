@@ -1,3 +1,5 @@
+import { FallbackImage } from '@/components/ui/fallback-image';
+import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { Link } from 'react-router-dom';
 import { User } from 'lucide-react';
 import type { CastMember } from '@/lib/tmdb';
@@ -36,7 +38,7 @@ export function CastRow({ cast, director }: CastRowProps) {
       <h2 className="font-display text-lg font-semibold text-foreground mb-3 leading-none">Cast &amp; crew</h2>
       {/* -mx/px pair so the row bleeds to the screen edge while its first and
           last cards still clear the page gutter when scrolled to either end. */}
-      <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 sm:-mx-6 sm:px-6 hide-scrollbar snap-x">
+      <ScrollStrip className="flex gap-3 pt-1 pb-2 -mx-4 px-4 sm:-mx-6 sm:px-6 snap-x">
         {entries.map((person) => {
           const photo = tmdbProfile(person.profilePath, AVATAR_PX);
           return (
@@ -46,18 +48,12 @@ export function CastRow({ cast, director }: CastRowProps) {
               className="shrink-0 w-[76px] text-center snap-start group"
             >
               <div className="w-16 h-16 mx-auto rounded-full overflow-hidden bg-secondary ring-1 ring-border group-hover:ring-accent transition-all flex items-center justify-center">
-                {photo ? (
-                  <img
-                    src={photo.src}
-                    srcSet={photo.srcSet}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <User size={22} className="text-muted-foreground" aria-hidden />
-                )}
+                <FallbackImage
+                  image={photo}
+                  loading="lazy"
+                  className="w-full h-full object-cover"
+                  fallback={<User size={22} className="text-muted-foreground" aria-hidden />}
+                />
               </div>
               <p className="mt-1.5 text-[11px] font-medium text-foreground leading-tight line-clamp-2">
                 {person.name}
@@ -68,7 +64,7 @@ export function CastRow({ cast, director }: CastRowProps) {
             </Link>
           );
         })}
-      </div>
+      </ScrollStrip>
     </section>
   );
 }

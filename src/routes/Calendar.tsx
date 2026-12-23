@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams, Link } from 'react-router-dom';
 import { fetchCalendarMonth } from '@/lib/api';
+import { RowListSkeleton } from '@/components/release/PosterGridSkeleton';
+import { FallbackImage } from '@/components/ui/fallback-image';
+import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { Toolbar } from '@/components/layout/Toolbar';
 import { Segmented } from '@/components/ui/segmented';
 import { FilterSelect } from '@/components/ui/filter-select';
@@ -15,7 +18,6 @@ import type { CalendarEntryDTO, CalendarKind } from '../../shared/types/calendar
 import {
   ChevronLeft,
   ChevronRight,
-  Loader2,
   Film,
   Tv,
   Clapperboard,
@@ -28,6 +30,12 @@ import {
 function currentMonth(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Local calendar date, to compare with a row's YYYY-MM-DD. */
+function today(): string {
+  const now = new Date();
+  return `${currentMonth()}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
 function httpsSource(value: string | null): string | null {
@@ -102,19 +110,14 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
   });
   const poster = tmdbPoster(entry.posterUrl, 36); // box is w-9 = 36px
   const body = (
-    <div className="flex items-center gap-3 p-3 bg-card rounded-xl border border-border hover:border-accent/30 hover:bg-card-hover transition-all duration-200">
+    <div className="flex items-center gap-3 p-3">
       {/* Poster once the TMDB backfill has resolved the row; the icon tile is
           the fallback for rows that never matched confidently. */}
-      {poster ? (
-        <img
-          src={poster.src}
-          srcSet={poster.srcSet}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className="w-9 h-[54px] rounded-lg object-cover bg-secondary shrink-0"
-        />
-      ) : (
+      <FallbackImage
+        image={poster}
+        loading="lazy"
+        className="w-9 h-[54px] rounded-lg object-cover bg-secondary shrink-0"
+        fallback={
         <div className="no-poster-stripes w-9 h-[54px] rounded-lg border border-dashed border-muted-foreground/40 flex items-center justify-center shrink-0 text-muted-foreground">
           {entry.kind === 'theatrical' ? (
             <Popcorn size={16} />
@@ -124,22 +127,23 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
             <Film size={16} />
           )}
         </div>
-      )}
+        }
+      />
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-foreground truncate">{entry.title}</p>
-        <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
+        <p className="text-sm font-medium text-foreground line-clamp-2">{entry.title}</p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground mt-0.5">
           {(entry.platforms?.length ? entry.platforms.join(', ') : entry.platform) && <span>{entry.platforms?.length ? entry.platforms.join(', ') : entry.platform}</span>}
           {entry.kind === 'theatrical' && <span>Theatrical</span>}
           {(entry.dateConflict || entry.kind === 'unknown') && <span>Date to be confirmed</span>}
           {entry.seasonPremiere && <span className="shrink-0">Season {entry.seasonPremiere.season} premiere</span>}
           {entry.mediaType === 'tv' && seasons != null && (
-            <span className="opacity-60 shrink-0">
+            <span className="shrink-0">
               {seasons} {seasons === 1 ? 'Season' : 'Seasons'}
             </span>
           )}
-          {entry.language && <span className="opacity-60 shrink-0">{languageName(entry.language)}</span>}
+          {entry.language && <span className="shrink-0">{languageName(entry.language)}</span>}
           {entry.originRegion && entry.originReleaseDate && (
-            <span className="opacity-60 shrink-0">
+            <span className="shrink-0">
               ({entry.originRegion}: {shortOrdinalDate(entry.originReleaseDate)})
             </span>
           )}
@@ -157,9 +161,9 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
   const offerNames = [...new Set((offers ?? []).map(offer => offer.provider))];
   const offerTypes: Record<string, string[]> = {};
   for (const offer of offers ?? []) offerTypes[offer.provider] = [...new Set([...(offerTypes[offer.provider] ?? []), offer.type])];
-  return <div>
-    {entry.tmdbId && entry.mediaType ? <Link to={`/title/${entry.mediaType}/${entry.tmdbId}`}>{body}</Link> : body}
-    <details className="px-3 pt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">Release details</summary>
+  return <div className="rounded-xl border border-border bg-card transition-colors duration-200 hover:border-accent/30">
+    {entry.tmdbId && entry.mediaType ? <Link to={`/title/${entry.mediaType}/${entry.tmdbId}`} className="block rounded-xl transition-colors hover:bg-card-hover">{body}</Link> : body}
+    <details className="border-t border-border/60 px-3 py-1 text-xs text-muted-foreground"><summary className="cursor-pointer py-1">Release details</summary>
     <p>{entry.seasonPremiere ? `${entry.seasonPremiere.coverage} · Local date and availability unknown` : entry.kind === 'unknown' ? 'Release type unknown' : entry.kind === 'theatrical' ? 'Theatrical' : entry.kind === 'streaming' ? providerDetails(entry.platforms ?? [], entry.availabilityTypes) : 'TV premiere'}</p>
     <p>Source: {entry.source || 'unknown'} · Region: {entry.region || 'unknown'} · {evidenceDate(entry.observedAt)}</p>
     {entry.additionalSources?.map((item, index) => {
@@ -200,11 +204,33 @@ function DayGroups({ entries, seasonsFor }: { entries: CalendarEntryDTO[]; seaso
   }
   const days = [...groups.keys()].sort();
 
+  // Opening December on the 24th used to mean scrolling past three weeks of
+  // releases that are already out. They stay one tap away. A month that has
+  // nothing left in it is shown whole, since there is nothing to skip to.
+  const now = today();
+  const upcoming = days.filter((day) => day >= now);
+  const earlier = upcoming.length > 0 ? days.filter((day) => day < now) : [];
+  const earlierCount = earlier.reduce((n, day) => n + groups.get(day)!.length, 0);
+  const [showEarlier, setShowEarlier] = useState(false);
+  const visibleDays = earlier.length > 0 && !showEarlier ? upcoming : days;
+
   return (
     <div className="space-y-4">
-      {days.map((day) => (
+      {earlier.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowEarlier((open) => !open)}
+          aria-expanded={showEarlier}
+          className="rounded-lg bg-secondary px-3 py-2 text-xs font-semibold text-secondary-foreground hover:bg-card-hover"
+        >
+          {showEarlier ? 'Hide' : 'Show'} {earlierCount} already released
+        </button>
+      )}
+      {visibleDays.map((day) => (
         <div key={day} className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{dayLabel(day)}</p>
+          <h3 className={`text-xs font-semibold uppercase tracking-wide ${day === now ? 'text-accent' : 'text-muted-foreground'}`}>
+            {day === now ? `Today, ${dayLabel(day)}` : dayLabel(day)}
+          </h3>
           <div className="space-y-1.5">
             {groups.get(day)!.map((entry, i) => (
               <EntryRow
@@ -223,8 +249,10 @@ function DayGroups({ entries, seasonsFor }: { entries: CalendarEntryDTO[]; seaso
 export default function Calendar() {
   const [params, setParams] = useSearchParams();
   const [mediaType] = useMediaScope();
-  const month = params.get('month') || currentMonth();
-  const kind = (params.get('kind') as KindFilter) || 'all';
+  // The address can be typed or mangled; read it as the default if it makes no sense.
+  const requestedMonth = params.get('month') ?? '';
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth) ? requestedMonth : currentMonth();
+  const kind: KindFilter = TABS.find((tab) => tab.id === params.get('kind'))?.id ?? 'all';
   // Comma-joined in the URL so a deep link can carry more than one language
   // (e.g. ?language=hi,ta) the same way `kind` and `month` are single values.
   const languages = useMemo(() => {
@@ -296,6 +324,20 @@ export default function Calendar() {
   const visibleSections = kind === 'all' ? SECTIONS : SECTIONS.filter((s) => s.kind === kind);
   const hasAny = visibleSections.some((s) => counts[s.kind] > 0);
 
+  // Why there is nothing to see: the filters, the tab, or the month itself.
+  const unfiltered = allEntries.filter((e) => kind === 'all' || e.kind === kind).length;
+  const filterNames = [
+    mediaType !== 'all' && (mediaType === 'movie' ? 'movies' : 'shows'),
+    selectedLanguageNames.size > 0 && `in ${[...selectedLanguageNames].join(' or ')}`,
+  ].filter(Boolean).join(' ');
+
+  function clearFilters() {
+    const next = new URLSearchParams(params);
+    next.delete('type');
+    next.delete('language');
+    setParams(next, { replace: true });
+  }
+
   const tabOptions = TABS.map((tab) => ({
     id: tab.id,
     label: tab.label,
@@ -304,7 +346,7 @@ export default function Calendar() {
   return (
     <div className="space-y-5">
       <Toolbar>
-        <div className="flex h-toolbar items-center gap-2 overflow-x-auto px-4 hide-scrollbar sm:px-gutter">
+        <ScrollStrip className="flex h-toolbar items-center gap-2 px-4 sm:px-gutter">
           {/* Month stepper reads as one unit: two arrows either side of a fixed
               label width, so the month name doesn't shift the arrows around. */}
           <div className="inline-flex h-control shrink-0 items-center rounded-lg border border-border bg-secondary">
@@ -326,6 +368,16 @@ export default function Calendar() {
               <ChevronRight size={15} />
             </button>
           </div>
+
+          {month !== currentMonth() && (
+            <button
+              type="button"
+              onClick={() => updateParam('month', currentMonth())}
+              className="h-control shrink-0 rounded-lg bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-card-hover"
+            >
+              This month
+            </button>
+          )}
 
           <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
 
@@ -354,20 +406,18 @@ export default function Calendar() {
               {entries.length} {entries.length === 1 ? 'release' : 'releases'}
             </span>
           )}
-        </div>
+        </ScrollStrip>
       </Toolbar>
 
       <div className="flex items-baseline gap-2">
-        <h2 className="font-display text-lg font-semibold text-foreground">{monthLabel(month)}</h2>
+        <h1 className="font-display text-xl font-bold text-foreground">{monthLabel(month)}</h1>
         <span className="text-xs text-muted-foreground">
           {kind === 'all' ? 'All releases' : TABS.find((t) => t.id === kind)?.label}
         </span>
       </div>
 
       {isLoading && (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="animate-spin text-accent" size={28} />
-        </div>
+        <RowListSkeleton label="Loading calendar" />
       )}
 
       {error && <p className="text-center text-sm text-muted-foreground py-20">Could not load the calendar for this month.</p>}
@@ -375,7 +425,18 @@ export default function Calendar() {
       {data && !hasAny && (
         <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
           <Clapperboard size={40} className="mb-3 opacity-30" />
-          <p className="text-sm font-medium">No known releases for {monthLabel(month)} yet</p>
+          <p className="text-center text-sm font-medium">
+            {unfiltered > 0
+              ? `${unfiltered} ${unfiltered === 1 ? 'release' : 'releases'} in ${monthLabel(month)}, but none are ${filterNames}`
+              : allEntries.length > 0
+                ? `Nothing under ${TABS.find((t) => t.id === kind)?.label} for ${monthLabel(month)} yet`
+                : `No known releases for ${monthLabel(month)} yet`}
+          </p>
+          {unfiltered > 0 && (
+            <button type="button" onClick={clearFilters} className="mt-2 text-sm text-accent hover:underline">
+              Clear filters
+            </button>
+          )}
         </div>
       )}
 

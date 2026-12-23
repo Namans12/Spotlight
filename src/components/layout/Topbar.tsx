@@ -9,7 +9,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useMediaScope, type MediaScope } from '@/hooks/useMediaScope';
 import { useSidebar } from './sidebar-context';
 import { cn } from '@/lib/utils';
-import { Film, Tv, LayoutGrid, List, Eye, RefreshCw, LogOut, Bell } from 'lucide-react';
+import { Menu, Film, Tv, LayoutGrid, List, Eye, RefreshCw, LogOut, Bell } from 'lucide-react';
 
 const SCOPE_OPTIONS: { id: MediaScope; label: string; icon: React.ReactNode }[] = [
   { id: 'all', label: 'All', icon: <LayoutGrid size={13} /> },
@@ -24,21 +24,31 @@ function useScopeApplies(): boolean {
   const { pathname } = useLocation();
   const onTitle = useMatch('/title/*');
   if (onTitle) return false;
-  return ['/', '/browse', '/calendar', '/search'].includes(pathname) || pathname.startsWith('/list');
+  return ['/', '/browse', '/calendar', '/search'].includes(pathname);
 }
 
 function UserMenu() {
   const { user, logout, setNotifyWatchlistDrops } = useAuth();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const onClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
     };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
     document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      document.removeEventListener('keydown', onEscape);
+    };
   }, [open]);
 
   if (!user) return null;
@@ -50,8 +60,11 @@ function UserMenu() {
   return (
     <div className="relative shrink-0" ref={menuRef}>
       <button
+        ref={buttonRef}
+        type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Account menu"
+        aria-expanded={open}
         className="flex size-control items-center justify-center overflow-hidden rounded-full bg-accent/20 text-xs font-bold text-accent ring-1 ring-border transition-all hover:ring-accent/40"
       >
         {user.avatarUrl ? (
@@ -163,6 +176,7 @@ export function Topbar() {
           aria-label={isMobile ? (mobileOpen ? 'Close navigation' : 'Open navigation') : expanded ? 'Collapse sidebar' : 'Expand sidebar'}
           className="flex shrink-0 items-center gap-2 md:hidden"
         >
+          <Menu size={20} className="text-muted-foreground" aria-hidden />
           <SpotlightLogo size={26} />
           <span className="font-display text-base font-semibold tracking-tight text-foreground">Spotlight</span>
         </button>

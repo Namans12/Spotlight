@@ -5,7 +5,9 @@ import type { IncomingMessage } from "http";
 // job is deterring a single bad actor from burning the shared TMDB key, not
 // protecting TMDB itself (its own limits are far above what this allows through).
 const WINDOW_MS = 60_000;
-const MAX_REQUESTS_PER_WINDOW = 30;
+// One Browse load makes about ten calls, so this has to clear several page views
+// a minute. Routes that fan out upstream charge more than one unit instead.
+const MAX_REQUESTS_PER_WINDOW = 120;
 
 // A warm Lambda instance can serve requests for hours, and every distinct
 // client IP it sees adds an entry that nothing ever removed. That is a slow
@@ -43,7 +45,8 @@ function sweep(now: number): void {
   }
 }
 
-export function isRateLimited(req: IncomingMessage): boolean {
+/** Charges `cost` units to the caller and reports whether that is too many. */
+export function isRateLimited(req: IncomingMessage, cost = 1): boolean {
   const ip = clientIp(req);
   const now = Date.now();
   sweep(now);
@@ -57,12 +60,18 @@ export function isRateLimited(req: IncomingMessage): boolean {
     // caller is treated as limited rather than waved through, which is what
     // stops "exhaust the table, then attack freely" from working.
     if (!bucket && buckets.size >= MAX_TRACKED_CLIENTS) return true;
-    buckets.set(ip, { count: 1, windowStart: now });
+    buckets.set(ip, { count: cost, windowStart: now });
     return false;
   }
 
-  bucket.count += 1;
+  bucket.count += cost;
   return bucket.count > MAX_REQUESTS_PER_WINDOW;
+}
+
+/** Seconds until the caller's window resets, for a 429's Retry-After. */
+export function retryAfterSeconds(req: IncomingMessage): number {
+  const started = buckets.get(clientIp(req))?.windowStart ?? Date.now();
+  return Math.max(1, Math.ceil((started + WINDOW_MS - Date.now()) / 1000));
 }
 
 /** Test-only. The module holds process-wide state, so a test that asserts on

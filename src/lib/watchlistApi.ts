@@ -1,14 +1,12 @@
 import type { WatchlistStateDTO, CustomListDTO, Bucket, AddWatchlistItemBody } from "../../shared/types/watchlist";
+import { errorFromResponse, fetchWithTimeout } from "./http";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetchWithTimeout(path, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `Request failed: ${res.status}`);
-  }
+  if (!res.ok) throw await errorFromResponse(res, `Request failed: ${res.status}`);
   if (res.status === 204) return undefined as T;
   return res.json();
 }

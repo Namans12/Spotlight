@@ -1,4 +1,5 @@
 import type { SeasonSummary } from '@/lib/progress';
+import { fetchJson } from '@/lib/http';
 import type { ProviderOffer } from '../../shared/types/availability';
 
 export interface TitleDetail {
@@ -40,9 +41,7 @@ export interface TitleDetail {
 }
 
 export async function fetchTitleDetail(mediaType: 'movie' | 'tv', id: number): Promise<TitleDetail> {
-  const res = await fetch(`/api/tmdb/detail?type=${mediaType}&id=${id}`);
-  if (!res.ok) throw new Error(`Failed to load title: ${res.status}`);
-  return res.json();
+  return fetchJson<TitleDetail>(`/api/tmdb/detail?type=${mediaType}&id=${id}`);
 }
 
 export function titleDetailToMovie(detail: TitleDetail) {

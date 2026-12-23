@@ -65,13 +65,22 @@ export function recordPick(weights: Weights, pick: DuelPick): Weights {
   return next;
 }
 
-/** How well a candidate matches the evidence so far. Averaged over its own
- *  attributes rather than summed, so a title TMDB happens to list under five
- *  genres does not outrank a better match listed under two. */
+/**
+ * How well a candidate matches the evidence so far.
+ *
+ * One vote each for genre, language, type, decade and length. Genres are
+ * averaged into theirs, so a title TMDB happens to list under five genres does
+ * not outrank a better match listed under two. The votes are then added, not
+ * averaged: something unknown counts as nothing either way, where an average
+ * would let a title with little on record be judged only on what it happens
+ * to match.
+ */
 export function scoreCandidate(candidate: DuelCandidate, weights: Weights): number {
+  const total = (keys: string[]) => keys.reduce((sum, key) => sum + (weights[key] ?? 0), 0);
   const keys = attributeKeys(candidate);
-  if (keys.length === 0) return 0;
-  return keys.reduce((sum, key) => sum + (weights[key] ?? 0), 0) / keys.length;
+  const genres = keys.filter((key) => key.startsWith('genre:'));
+  const rest = keys.filter((key) => !key.startsWith('genre:'));
+  return (genres.length ? total(genres) / genres.length : 0) + total(rest);
 }
 
 function candidateKey(candidate: DuelCandidate): string {
@@ -157,7 +166,6 @@ const ATTRIBUTE_PHRASES: Record<string, (value: string) => string> = {
   genre: (value) => value.toLowerCase(),
   decade: (value) => `from the ${value}`,
   runtime: (value) => RUNTIME_BANDS.find((b) => b.id === value)?.label.toLowerCase() ?? value,
-  type: (value) => (value === 'tv' ? 'series' : 'films'),
 };
 
 /**
@@ -170,11 +178,12 @@ const ATTRIBUTE_PHRASES: Record<string, (value: string) => string> = {
  *
  * Language is deliberately left out — the reader knows what language they
  * watch in, and "you kept choosing Hindi" reads as an observation about them
- * rather than about the films.
+ * rather than about the films. So is film or series, which they chose before
+ * the first pair.
  */
 export function explainWinner(winner: DuelCandidate, weights: Weights): string | null {
   const reasons = attributeKeys(winner)
-    .filter((key) => !key.startsWith('lang:'))
+    .filter((key) => !key.startsWith('lang:') && !key.startsWith('type:'))
     .map((key) => ({ key, weight: weights[key] ?? 0 }))
     .filter((entry) => entry.weight > 0)
     .sort((a, b) => b.weight - a.weight)

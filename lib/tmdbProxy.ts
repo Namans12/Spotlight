@@ -2,6 +2,7 @@ import type { ProviderOffer, AvailabilityType } from "../shared/types/availabili
 import { normalizePlatform, normalizePlatforms } from "../shared/platforms.js";
 import { sortByRelease, type CollectionPart } from "../shared/collectionShapes.js";
 import type { CandidateBucket } from "./recommendations.js";
+import { parseId, RequestError } from "./http.js";
 
 const TMDB_BASE_URL = "https://api.themoviedb.org/3";
 
@@ -191,10 +192,17 @@ export async function tmdbPopularTV(): Promise<TmdbMovieResult[]> {
   return (data.results ?? []).slice(0, 10).map((r: TmdbResultRow) => mapResult(r, "tv"));
 }
 
-async function tmdbList(path: string, mediaType?: "movie" | "tv"): Promise<TmdbMovieResult[]> {
+/** Throws unless TMDB answered. A 404 is TMDB saying the id does not exist, so
+ *  it is the caller's mistake rather than an outage. */
+function assertFound(res: Response, what: string): void {
+  if (res.status === 404) throw new RequestError(404, "not found");
+  if (!res.ok) throw new Error(`TMDB ${what} failed: ${res.status}`);
+}
+
+async function tmdbList(path: string, mediaType?: "movie" | "tv", deadline?: number): Promise<TmdbMovieResult[]> {
   const joiner = path.includes("?") ? "&" : "?";
-  const res = await fetchWithRetry(`${TMDB_BASE_URL}${path}${joiner}api_key=${requireApiKey()}`);
-  if (!res.ok) throw new Error(`TMDB request failed: ${res.status}`);
+  const res = await fetchWithRetry(`${TMDB_BASE_URL}${path}${joiner}api_key=${requireApiKey()}`, 3, deadline);
+  assertFound(res, "request");
   const data = await res.json();
   return (data.results ?? [])
     .filter((r: TmdbResultRow) => mediaType || r.media_type === "movie" || r.media_type === "tv")
@@ -203,13 +211,13 @@ async function tmdbList(path: string, mediaType?: "movie" | "tv"): Promise<TmdbM
 }
 
 /** TMDB's own "recommendations" — behaviour-derived, generally stronger than /similar. */
-export function tmdbRecommendations(mediaType: "movie" | "tv", id: number): Promise<TmdbMovieResult[]> {
-  return tmdbList(`/${mediaType}/${id}/recommendations`, mediaType);
+export function tmdbRecommendations(mediaType: "movie" | "tv", id: number, deadline?: number): Promise<TmdbMovieResult[]> {
+  return tmdbList(`/${mediaType}/${id}/recommendations`, mediaType, deadline);
 }
 
 /** Metadata-derived neighbours. Used to backfill when recommendations is thin. */
-export function tmdbSimilar(mediaType: "movie" | "tv", id: number): Promise<TmdbMovieResult[]> {
-  return tmdbList(`/${mediaType}/${id}/similar`, mediaType);
+export function tmdbSimilar(mediaType: "movie" | "tv", id: number, deadline?: number): Promise<TmdbMovieResult[]> {
+  return tmdbList(`/${mediaType}/${id}/similar`, mediaType, deadline);
 }
 
 // Vercel kills a function at vercel.json's maxDuration (15s) with a bare
@@ -217,21 +225,27 @@ export function tmdbSimilar(mediaType: "movie" | "tv", id: number): Promise<Tmdb
 // if TMDB just hangs rather than erroring. 8s (matching lib/omdb.ts) leaves
 // room for a retry to still land inside that budget.
 const REQUEST_TIMEOUT_MS = 8_000;
+// All attempts together, so retries cannot add up past maxDuration either.
+const REQUEST_BUDGET_MS = 12_000;
 
 /** The one fetch path every TMDB call in this file goes through: a timeout so
  *  a hung connection fails fast instead of riding the function to its hard
  *  Vercel kill, plus a couple of retries on transient failures. Retries a
  *  network error, a timeout, or a 5xx; never retries a 404, which is a real
  *  answer. */
-async function fetchWithRetry(url: string, attempts = 3, deadline?: number): Promise<Response> {
+async function fetchWithRetry(
+  url: string,
+  attempts = 3,
+  deadline = Date.now() + REQUEST_BUDGET_MS,
+): Promise<Response> {
   let lastError: unknown = new Error("no attempt made");
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    // A caller with a wall-clock budget (see `deadline`) stops retrying once
-    // it is spent, rather than at a fixed attempt count. Attempt counts and
+    // Retrying stops once the wall-clock budget is spent, rather than at a
+    // fixed attempt count. Attempt counts and
     // time budgets are not interchangeable: a call chain that makes several
     // sequential requests can stay under its attempt cap and still blow far
     // past the function's maxDuration.
-    const remaining = deadline === undefined ? REQUEST_TIMEOUT_MS : deadline - Date.now();
+    const remaining = deadline - Date.now();
     if (remaining <= 0) break;
 
     try {
@@ -244,7 +258,7 @@ async function fetchWithRetry(url: string, attempts = 3, deadline?: number): Pro
 
     if (attempt < attempts - 1) {
       const backoff = 250 * 2 ** attempt;
-      if (deadline !== undefined && Date.now() + backoff >= deadline) break;
+      if (Date.now() + backoff >= deadline) break;
       await new Promise((resolve) => setTimeout(resolve, backoff));
     }
   }
@@ -270,22 +284,20 @@ export interface TmdbCollection {
  *  caching as a tombstone. Throws when TMDB could not be reached, which the
  *  caller must NOT cache: "we learned nothing" is not "there is nothing".
  *
- *  This makes *two* sequential calls, so a caller on a request path must cap
- *  the total with `budgetMs` rather than trusting the attempt count: at the
- *  default 3 attempts each the worst case is roughly 50s against
- *  vercel.json's 15s maxDuration, and the platform would kill the function
- *  and replace the caller's graceful degradation with an opaque error page.
- *  With a budget, retries still happen — they just stop when the time is
- *  gone, which keeps a transient reset recoverable without risking the kill.
+ *  This makes *two* sequential calls, which share one `budgetMs`: past
+ *  vercel.json's 15s maxDuration the platform would kill the function and
+ *  replace the caller's graceful degradation with an opaque error page.
+ *  Retries still happen — they just stop when the time is gone, which keeps a
+ *  transient reset recoverable without risking the kill.
  *
  *  TV has no collection concept on TMDB, so this is movies only. */
 export async function tmdbCollectionParts(
   tmdbId: number,
   attempts = 3,
-  budgetMs?: number,
+  budgetMs = REQUEST_BUDGET_MS,
 ): Promise<TmdbCollection | null> {
   const key = requireApiKey();
-  const deadline = budgetMs === undefined ? undefined : Date.now() + budgetMs;
+  const deadline = Date.now() + budgetMs;
 
   const detailRes = await fetchWithRetry(`${TMDB_BASE_URL}/movie/${tmdbId}?api_key=${key}`, attempts, deadline);
   if (detailRes.status === 404) return null;
@@ -349,7 +361,7 @@ const MAX_CAST = 18;
 
 export async function tmdbCredits(mediaType: "movie" | "tv", id: number): Promise<CreditsResult> {
   const res = await fetchWithRetry(`${TMDB_BASE_URL}/${mediaType}/${id}/credits?api_key=${requireApiKey()}`);
-  if (!res.ok) throw new Error(`TMDB credits failed: ${res.status}`);
+  assertFound(res, "credits");
   const data = await res.json();
   return {
     cast: (data.cast ?? []).slice(0, MAX_CAST).map((c: TmdbRow) => ({
@@ -438,7 +450,7 @@ function isAppearanceNotARole(credit: TmdbRow, mediaType: "movie" | "tv"): boole
 export async function tmdbPerson(id: number): Promise<PersonResult> {
   const url = `${TMDB_BASE_URL}/person/${id}?api_key=${requireApiKey()}&append_to_response=combined_credits`;
   const res = await fetchWithRetry(url);
-  if (!res.ok) throw new Error(`TMDB person failed: ${res.status}`);
+  assertFound(res, "person");
   const r = await res.json();
 
   const raw = [...(r.combined_credits?.cast ?? []), ...(r.combined_credits?.crew ?? [])];
@@ -511,6 +523,9 @@ export interface DiscoverParams {
   releasedOnly?: boolean;
 }
 
+// Each person is a TMDB call of its own. The app only ever asks about one.
+const MAX_DISCOVER_PEOPLE = 5;
+
 export async function tmdbDiscover({ mediaType, genres, cast, crew, page, language, releasedOnly }: DiscoverParams): Promise<TmdbMovieResult[]> {
   // /discover/tv has no person filter at all. with_cast and with_crew are
   // movie-only, and with_people — which this used to fall back to — is not a
@@ -522,8 +537,8 @@ export async function tmdbDiscover({ mediaType, genres, cast, crew, page, langua
   // it is the actual filmography rather than a popularity-ranked slice.
   const personId = cast || crew;
   if (mediaType === "tv" && personId) {
-    const ids = personId.split("|").filter(Boolean);
-    const lists = await Promise.all(ids.map((id) => tmdbPersonCredits("tv", Number(id))));
+    const ids = [...new Set(personId.split("|").map(parseId))].filter((id) => id !== null);
+    const lists = await Promise.all(ids.slice(0, MAX_DISCOVER_PEOPLE).map((id) => tmdbPersonCredits("tv", id)));
     const byId = new Map<number, TmdbMovieResult>();
     for (const list of lists) for (const item of list) if (!byId.has(item.id)) byId.set(item.id, item);
     return withoutTvNoise("tv", [...byId.values()]).slice(0, 20);
@@ -723,7 +738,7 @@ export async function tmdbDetail(mediaType: "movie" | "tv", id: number, region =
     // to throw most of them away here.
     `&include_image_language=en,null`;
   const res = await fetchWithRetry(url);
-  if (!res.ok) throw new Error(`TMDB detail failed: ${res.status}`);
+  assertFound(res, "detail");
   const r = await res.json();
 
   const providers = resolveProviders(r, region);
@@ -947,7 +962,7 @@ interface TitleProfile {
   collectionId: number | null;
 }
 
-async function fetchTitleProfile(mediaType: "movie" | "tv", id: number): Promise<TitleProfile | null> {
+async function fetchTitleProfile(mediaType: "movie" | "tv", id: number, deadline: number): Promise<TitleProfile> {
   const key = requireApiKey();
   // Plain /credits for both, deliberately not aggregate_credits for TV.
   // aggregate_credits carries every guest across every season: for Friends it
@@ -961,8 +976,8 @@ async function fetchTitleProfile(mediaType: "movie" | "tv", id: number): Promise
 
   // Three attempts, not two: if this call fails, every metadata signal is lost
   // and the row silently degrades to the old behaviour with nothing to say so.
-  const res = await fetchWithRetry(url, 3);
-  if (!res.ok) return null;
+  const res = await fetchWithRetry(url, 3, deadline);
+  assertFound(res, "profile");
   const r = await res.json();
 
   const credits = r?.credits ?? {};
@@ -994,18 +1009,19 @@ async function fetchTitleProfile(mediaType: "movie" | "tv", id: number): Promise
 }
 
 /** Every other part of a movie's collection, newest first. */
-async function collectionSiblings(collectionId: number, excludeId: number): Promise<TmdbMovieResult[]> {
-  try {
-    const res = await fetchWithRetry(`${TMDB_BASE_URL}/collection/${collectionId}?api_key=${requireApiKey()}`, 2);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (data.parts ?? [])
-      .filter((p: TmdbRow) => typeof p?.id === "number" && p.id !== excludeId)
-      .map((p: TmdbRow) => mapResult(p, "movie"))
-      .slice(0, 12);
-  } catch {
-    return [];
-  }
+async function collectionSiblings(
+  collectionId: number,
+  excludeId: number,
+  deadline: number,
+): Promise<TmdbMovieResult[]> {
+  const url = `${TMDB_BASE_URL}/collection/${collectionId}?api_key=${requireApiKey()}`;
+  const res = await fetchWithRetry(url, 2, deadline);
+  assertFound(res, "collection");
+  const data = await res.json();
+  return (data.parts ?? [])
+    .filter((p: TmdbRow) => typeof p?.id === "number" && p.id !== excludeId)
+    .map((p: TmdbRow) => mapResult(p, "movie"))
+    .slice(0, 12);
 }
 
 /** The shows or films one person is credited on, cast or crew.
@@ -1027,35 +1043,35 @@ async function collectionSiblings(collectionId: number, excludeId: number): Prom
  *  Big Bang Theory as peers of Friends. */
 const MIN_TV_EPISODES = 5;
 
-async function tmdbPersonCredits(mediaType: "movie" | "tv", personId: number): Promise<TmdbMovieResult[]> {
+async function tmdbPersonCredits(
+  mediaType: "movie" | "tv",
+  personId: number,
+  deadline?: number,
+): Promise<TmdbMovieResult[]> {
   const path = mediaType === "tv" ? "tv_credits" : "movie_credits";
-  try {
-    const res = await fetchWithRetry(`${TMDB_BASE_URL}/person/${personId}/${path}?api_key=${requireApiKey()}`, 2);
-    if (!res.ok) return [];
-    const data = await res.json();
-    const rows = [...(data.cast ?? []), ...(data.crew ?? [])];
-    const byId = new Map<number, TmdbRow>();
-    for (const row of rows) {
-      if (typeof row?.id !== "number") continue;
-      // episode_count is absent on movie credits and on some TV crew rows;
-      // only exclude when TMDB actually says the run was short.
-      if (mediaType === "tv" && typeof row.episode_count === "number" && row.episode_count < MIN_TV_EPISODES) {
-        continue;
-      }
-      // A crew member credited on many episodes appears once per credit.
-      if (!byId.has(row.id)) byId.set(row.id, row);
+  const url = `${TMDB_BASE_URL}/person/${personId}/${path}?api_key=${requireApiKey()}`;
+  const res = await fetchWithRetry(url, 2, deadline);
+  assertFound(res, "person credits");
+  const data = await res.json();
+  const rows = [...(data.cast ?? []), ...(data.crew ?? [])];
+  const byId = new Map<number, TmdbRow>();
+  for (const row of rows) {
+    if (typeof row?.id !== "number") continue;
+    // episode_count is absent on movie credits and on some TV crew rows;
+    // only exclude when TMDB actually says the run was short.
+    if (mediaType === "tv" && typeof row.episode_count === "number" && row.episode_count < MIN_TV_EPISODES) {
+      continue;
     }
-    return [...byId.values()]
-      .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
-      .slice(0, 20)
-      .map((r) => mapResult(r, mediaType));
-  } catch {
-    return [];
+    // A crew member credited on many episodes appears once per credit.
+    if (!byId.has(row.id)) byId.set(row.id, row);
   }
+  return [...byId.values()]
+    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
+    .slice(0, 20)
+    .map((r) => mapResult(r, mediaType));
 }
 
-/** /discover, returning [] rather than throwing — one dead signal must not
- *  take the whole row down with it.
+/** /discover with this file's defaults.
  *
  *  `sort_by` matters more than it looks. A person query returns a filmography,
  *  where popularity.desc is the right order. A keyword or studio query returns
@@ -1064,28 +1080,42 @@ async function tmdbPersonCredits(mediaType: "movie" | "tv", personId: number): P
  *  rather than the title a viewer would recognise as a peer. Ranked by
  *  vote_count.desc instead, "sitcom" surfaces Friends, The Big Bang Theory and
  *  How I Met Your Mother rather than this month's reality output. */
-async function discoverQuietly(mediaType: "movie" | "tv", params: Record<string, string>): Promise<TmdbMovieResult[]> {
+function discoverWith(
+  mediaType: "movie" | "tv",
+  params: Record<string, string>,
+  deadline: number,
+): Promise<TmdbMovieResult[]> {
   const qs = new URLSearchParams({ sort_by: "popularity.desc", include_adult: "false", ...params });
-  try {
-    return await tmdbList(`/discover/${mediaType}?${qs.toString()}`, mediaType);
-  } catch {
-    return [];
-  }
+  return tmdbList(`/discover/${mediaType}?${qs.toString()}`, mediaType, deadline);
 }
+
+// The profile has to arrive before anything else can be asked, so it may use
+// only part of the request's budget.
+const PROFILE_BUDGET_MS = 7_000;
 
 /**
  * Gathers the candidate pools "You may also like" is ranked from.
  *
  * Every query runs concurrently and every one is allowed to fail: the result
  * degrades from "well-explained" to "still reasonable" rather than to empty.
+ * `hadFailures` says it happened, so the caller does not cache that for long.
  * See lib/recommendations.ts for why these particular questions, and why the
  * answers are scored by which query returned them rather than by re-fetching.
  */
 export async function tmdbRecommendationBuckets(
   mediaType: "movie" | "tv",
   id: number,
-): Promise<{ buckets: CandidateBucket[]; profile: TitleProfile | null }> {
-  const profile = await fetchTitleProfile(mediaType, id).catch(() => null);
+): Promise<{ buckets: CandidateBucket[]; profile: TitleProfile | null; hadFailures: boolean }> {
+  const started = Date.now();
+  const deadline = started + REQUEST_BUDGET_MS;
+  let hadFailures = false;
+  const orElse = <T>(fallback: T) => () => {
+    hadFailures = true;
+    return fallback;
+  };
+  const orEmpty = orElse<TmdbMovieResult[]>([]);
+
+  const profile = await fetchTitleProfile(mediaType, id, started + PROFILE_BUDGET_MS).catch(orElse(null));
 
   // Movies get /discover (with_cast and with_crew are real parameters there,
   // and popularity ordering is what a filmography wants). TV has no person
@@ -1104,9 +1134,9 @@ export async function tmdbRecommendationBuckets(
   // from a film that merely shares one.
   const creditsFor = async (person: { id: number }, crewSide: boolean): Promise<TmdbMovieResult[]> => {
     if (mediaType === "movie") {
-      return discoverQuietly(mediaType, { [crewSide ? "with_crew" : "with_cast"]: String(person.id) });
+      return discoverWith(mediaType, { [crewSide ? "with_crew" : "with_cast"]: String(person.id) }, deadline);
     }
-    return withoutTvNoise(mediaType, await tmdbPersonCredits(mediaType, person.id));
+    return withoutTvNoise(mediaType, await tmdbPersonCredits(mediaType, person.id, deadline));
   };
 
   const leads = profile?.cast.slice(0, 2) ?? [];
@@ -1139,10 +1169,10 @@ export async function tmdbRecommendationBuckets(
   };
 
   const [recommendations, similar, byPeople, byAuthor, byKeyword, byCompany, franchise] = await Promise.all([
-    tmdbRecommendations(mediaType, id).catch(() => [] as TmdbMovieResult[]),
-    tmdbSimilar(mediaType, id).catch(() => [] as TmdbMovieResult[]),
-    Promise.all(leads.map((p) => creditsFor(p, false))),
-    Promise.all(authors.map((p) => creditsFor(p, true))),
+    tmdbRecommendations(mediaType, id, deadline).catch(orEmpty),
+    tmdbSimilar(mediaType, id, deadline).catch(orEmpty),
+    Promise.all(leads.map((p) => creditsFor(p, false).catch(orEmpty))),
+    Promise.all(authors.map((p) => creditsFor(p, true).catch(orEmpty))),
     // Keyword and studio are broad questions, so they are asked narrowly:
     // constrained to this title's own genres and ranked by vote_count rather
     // than by what happens to be popular right now. Without the genre
@@ -1153,17 +1183,27 @@ export async function tmdbRecommendationBuckets(
     // Brahmastra as a peer of Yeh Jawaani Hai Deewani, which it is despite
     // sharing no genre with it at all.
     keywords.length
-      ? discoverQuietly(mediaType, { with_keywords: keywords.map((k) => k.id).join("|"), ...broadQueryParams })
+      ? discoverWith(
+          mediaType,
+          { with_keywords: keywords.map((k) => k.id).join("|"), ...broadQueryParams },
+          deadline,
+        ).catch(orEmpty)
       : Promise.resolve([] as TmdbMovieResult[]),
     companies.length
-      ? discoverQuietly(mediaType, { with_companies: companies.map((c) => c.id).join("|"), ...broadQueryParams })
+      ? discoverWith(
+          mediaType,
+          { with_companies: companies.map((c) => c.id).join("|"), ...broadQueryParams },
+          deadline,
+        ).catch(orEmpty)
       : Promise.resolve([] as TmdbMovieResult[]),
     // The rest of the franchise, straight from the collection. Every other
     // signal here ranks by popularity or votes, which is exactly wrong for a
     // sequel: Cars 3 sits below Toy Story and WALL-E on both counts and fell
     // out of the top 20 of every bucket, while being the single most obvious
     // thing to show someone looking at Cars.
-    profile?.collectionId ? collectionSiblings(profile.collectionId, id) : Promise.resolve([] as TmdbMovieResult[]),
+    profile?.collectionId
+      ? collectionSiblings(profile.collectionId, id, deadline).catch(orEmpty)
+      : Promise.resolve([] as TmdbMovieResult[]),
   ]);
 
   const buckets: CandidateBucket[] = [
@@ -1200,5 +1240,5 @@ export async function tmdbRecommendationBuckets(
     buckets.push({ kind: "company", label: `From ${companies[0].name}`, results: byCompany });
   }
 
-  return { buckets, profile };
+  return { buckets, profile, hadFailures };
 }

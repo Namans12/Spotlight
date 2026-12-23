@@ -21,6 +21,7 @@ import os
 import re
 import smtplib
 import sys
+import threading
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -121,6 +122,9 @@ class TmdbClient:
     def __init__(self, api_key: str, region: str) -> None:
         self.api_key = api_key
         self.region = region
+        self.detail_requests = 0
+        self.detail_failures = 0
+        self._count_lock = threading.Lock()
         self.session = requests.Session()
         # Retries live on the adapter, not in a wrapper around session.get():
         # urllib3 retries a dropped connection on a fresh one from the pool,
@@ -204,10 +208,25 @@ class TmdbClient:
         return payload.get("results", [])
 
     def movie_details(self, movie_id: int) -> dict[str, Any]:
-        return self.get(f"/movie/{movie_id}", append_to_response="release_dates,watch/providers")
+        return self._details(f"/movie/{movie_id}", "release_dates,watch/providers")
 
     def tv_details(self, tv_id: int) -> dict[str, Any]:
-        return self.get(f"/tv/{tv_id}", append_to_response="watch/providers")
+        return self._details(f"/tv/{tv_id}", "watch/providers")
+
+    def _details(self, path: str, append: str) -> dict[str, Any]:
+        """Counts titles TMDB could not answer for. The fetchers drop those one
+        by one, so the total is the only sign that a digest is missing them."""
+        failed = False
+        try:
+            return self.get(path, append_to_response=append)
+        except Exception as exc:
+            # A 404 is an answer: the title is gone, not unreachable.
+            failed = getattr(getattr(exc, "response", None), "status_code", None) != 404
+            raise
+        finally:
+            with self._count_lock:
+                self.detail_requests += 1
+                self.detail_failures += failed
 
     def tv_season(self, tv_id: int, season_number: int) -> dict[str, Any]:
         return self.get(f"/tv/{tv_id}/season/{season_number}")
@@ -466,6 +485,13 @@ def dedupe(items: list[ReleaseItem]) -> list[ReleaseItem]:
     return list(unique.values())
 
 
+def limit_by_popularity(items: list[ReleaseItem], limit: int) -> list[ReleaseItem]:
+    """The `limit` most popular items, in date order. Sections are sorted by
+    date, so slicing one directly drops its newest releases."""
+    kept = sorted(items, key=lambda x: -x.popularity)[:limit]
+    return sorted(kept, key=lambda x: (x.release_date, -x.popularity, x.title))
+
+
 # ---------------------------------------------------------------------------
 # Scheduling windows
 # ---------------------------------------------------------------------------
@@ -602,7 +628,7 @@ def fetch_language_ott(
     end_date: str,
 ) -> list[ReleaseItem]:
     items = fetch_ott_movies(tmdb, start_date, end_date, language)
-    return dedupe(items)[:20]
+    return limit_by_popularity(dedupe(items), 20)
 
 
 def fetch_popular_ott(
@@ -631,7 +657,7 @@ def fetch_popular_ott(
             key=lambda item: -item.popularity,
         )
         above += remaining[: 5 - len(above)]
-    return dedupe(above)[:20]
+    return limit_by_popularity(dedupe(above), 20)
 
 
 def fetch_window_sections(
@@ -873,7 +899,7 @@ def enrich_news_candidates(
         item = replace(_item_from_search(match, ott_date, providers, season), evidence=evidence)
         window = "coming_up" if date.fromisoformat(ott_date) >= next_trigger else "out_now"
         section = section_for_language(item.language, languages)
-        buckets[window][section].append(item)
+        buckets[window].setdefault(section, []).append(item)
 
     total = sum(len(v) for w in buckets.values() for v in w.values())
     print(
@@ -1558,6 +1584,15 @@ def find_watchlist_matches_by_user(digest: dict[str, Any], conn: Any) -> list[di
 WATCHLIST_ALERT_LOCK_KEY = 0x53504F54414C4552
 
 
+def reset_transaction(conn: Any) -> None:
+    """Make the connection usable again after a failed step. Postgres rejects
+    every later statement until the aborted transaction is rolled back."""
+    try:
+        conn.rollback()
+    except Exception as exc:  # the connection itself is gone; later steps report it
+        print(f"  database rollback failed: {type(exc).__name__}", file=sys.stderr)
+
+
 def send_user_watchlist_alerts(
     users_with_matches: list[dict[str, Any]],
     conn: Any,
@@ -1576,14 +1611,18 @@ def send_user_watchlist_alerts(
     repeated — and, thanks to migration 0013, one account being told does not
     consume the only slot for everyone else.
 
+    Committed per account, so a run that dies part-way does not email the
+    accounts it already reached again. The commit releases the lock, which is
+    why each account takes it afresh before its checks.
+
     Returns (accounts_emailed, titles_announced).
     """
     accounts = 0
     titles = 0
 
     with conn.cursor() as cur:
-        cur.execute("SELECT pg_advisory_xact_lock(%s)", (WATCHLIST_ALERT_LOCK_KEY,))
         for entry in users_with_matches:
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (WATCHLIST_ALERT_LOCK_KEY,))
             user_id = entry["user_id"]
             # The match list may have been built before another run released
             # the advisory lock. Recheck opt-in and address before delivery.
@@ -1658,6 +1697,7 @@ def send_user_watchlist_alerts(
                     """,
                     (match["tmdb_id"], match["media_type"], user_id),
                 )
+            conn.commit()
     conn.commit()
     return accounts, titles
 
@@ -1667,6 +1707,7 @@ def send_watchlist_alerts(
     conn: Any,
     telegram_sender: Any = None,
     email_sender: Any = None,
+    failures: list[str] | None = None,
 ) -> int:
     """For each match, skip channels already alerted (sent_notifications), else
     send and log. telegram_sender/email_sender are callables taking `text`.
@@ -1674,18 +1715,24 @@ def send_watchlist_alerts(
     Returns the number of channel-sends actually made — a match whose only
     enabled channel was already notified for this title in a previous run
     sends nothing here, and the caller's log line needs to say that rather
-    than count it as sent."""
+    than count it as sent.
+
+    Each send is committed on its own, and one that fails is noted in
+    `failures` and left for the next run, so it neither repeats the alerts
+    already delivered nor holds back the ones after it."""
     sent = 0
     with conn.cursor() as cur:
-        cur.execute("SELECT pg_advisory_xact_lock(%s)", (WATCHLIST_ALERT_LOCK_KEY,))
         for match in matches:
             for channel, sender in (("telegram", telegram_sender), ("email", email_sender)):
                 if not sender:
                     continue
+                # Released by the commit below, so taken again for every send.
+                cur.execute("SELECT pg_advisory_xact_lock(%s)", (WATCHLIST_ALERT_LOCK_KEY,))
                 cur.execute(
                     """
                     SELECT 1 FROM sent_notifications
                     WHERE tmdb_id=%s AND media_type=%s AND notification_kind='watchlist_drop' AND channel=%s
+                      AND user_id IS NULL
                     """,
                     (match["tmdb_id"], match["media_type"], channel),
                 )
@@ -1693,7 +1740,13 @@ def send_watchlist_alerts(
                     continue
                 providers_text = alert_provider_text(match)
                 text = f"🎯 From your watchlist: {match['title']} is currently listed on {providers_text}. Availability: TMDB / JustWatch; listings may change."
-                sender(text)
+                try:
+                    sender(text)
+                except Exception as exc:
+                    print(f"  {channel} alert for {match['media_type']}/{match['tmdb_id']} failed: {type(exc).__name__}", file=sys.stderr)
+                    if failures is not None:
+                        failures.append(f"Owner {channel} alert failed: {type(exc).__name__}")
+                    continue
                 sent += 1
                 cur.execute(
                     """
@@ -1702,6 +1755,7 @@ def send_watchlist_alerts(
                     """,
                     (match["tmdb_id"], match["media_type"], channel),
                 )
+                conn.commit()
     conn.commit()
     return sent
 
@@ -1725,6 +1779,7 @@ def build_digest(now: datetime | None = None, diagnostics: bool = False) -> dict
 
     if now is None:
         now = datetime.now(timezone)
+    tmdb: Any = None
     windows = compute_windows(now.date())
     out_start, out_end = windows["out_now"]
     up_start, up_end = windows["coming_up"]
@@ -1760,7 +1815,7 @@ def build_digest(now: datetime | None = None, diagnostics: bool = False) -> dict
                 )
                 # Popular can now overflow; keep the section focused.
                 for sections in (out_sections, up_sections):
-                    sections["popular"] = sections["popular"][:30]
+                    sections["popular"] = limit_by_popularity(sections["popular"], 30)
             except Exception as exc:  # pragma: no cover - never fail the digest on news
                 print(f"  news augmentation skipped: {type(exc).__name__}", file=sys.stderr)
 
@@ -1773,13 +1828,26 @@ def build_digest(now: datetime | None = None, diagnostics: bool = False) -> dict
                                  and item.evidence.region == region
                                  and item.evidence.date_source == "tmdb_regional_digital"]
 
+    item_count = sum(len(items) for sections in (out_sections, up_sections) for items in sections.values())
     return {
         "generated_at": now.isoformat(timespec="seconds"),
         "region": region,
+        "incomplete": digest_is_incomplete(
+            getattr(tmdb, "detail_requests", 0), getattr(tmdb, "detail_failures", 0), item_count
+        ),
         "dashboard_url": os.getenv("DASHBOARD_URL", ""),
         "out_now": {"start": out_start.isoformat(), "end": out_end.isoformat(), "sections": out_sections},
         "coming_up": {"start": up_start.isoformat(), "end": up_end.isoformat(), "sections": up_sections},
     }
+
+
+# Above this share of failed title lookups a digest is an outage, not a quiet week.
+MAX_DETAIL_FAILURE_RATE = 0.2
+
+
+def digest_is_incomplete(requests_made: int, failures: int, item_count: int) -> bool:
+    """Whether too much of TMDB was unreachable to replace the published digest."""
+    return failures > 0 and (item_count == 0 or failures > requests_made * MAX_DETAIL_FAILURE_RATE)
 
 
 def build_digest_payload(now: datetime | None = None) -> dict[str, Any]:
@@ -1842,13 +1910,19 @@ def main() -> int:
         from lib_py.db import get_connection
 
         db_conn = get_connection()
-        try:
-            n = write_release_items_to_db(digest, db_conn)
-            print(f"Wrote {n} rows to Postgres release_items")
-            sent_channels.append("Postgres")
-        except Exception as exc:  # pragma: no cover
-            print(f"Postgres write failed: {type(exc).__name__}", file=sys.stderr)
-            failures.append(f"Postgres write failed: {type(exc).__name__}")
+        if digest.get("incomplete"):
+            # Writing prunes whatever this digest lacks, so an outage would
+            # empty the site. Yesterday's rows are the better answer.
+            failures.append("TMDB lookups failed: kept the previously published digest")
+        else:
+            try:
+                n = write_release_items_to_db(digest, db_conn)
+                print(f"Wrote {n} rows to Postgres release_items")
+                sent_channels.append("Postgres")
+            except Exception as exc:  # pragma: no cover
+                print(f"Postgres write failed: {type(exc).__name__}", file=sys.stderr)
+                failures.append(f"Postgres write failed: {type(exc).__name__}")
+                reset_transaction(db_conn)
 
     if telegram_enabled and send_broadcast_digest:
         send_telegram_message(env_required("TELEGRAM_BOT_TOKEN"), env_required("TELEGRAM_CHAT_ID"), message)
@@ -1861,7 +1935,7 @@ def main() -> int:
             smtp_port=int(os.getenv("SMTP_PORT", "587")),
             smtp_username=env_required("SMTP_USERNAME"),
             smtp_password=env_required("SMTP_PASSWORD"),
-            email_from=os.getenv("EMAIL_FROM", os.getenv("SMTP_USERNAME", "")),
+            email_from=os.getenv("EMAIL_FROM") or os.getenv("SMTP_USERNAME", ""),
             email_to=env_required("EMAIL_TO"),
             subject=subject,
             text_body=plain_message,
@@ -1899,7 +1973,7 @@ def main() -> int:
                 matches = find_watchlist_matches(alert_digest, db_conn, owner_emails)
                 if matches:
                     telegram_sender = (
-                        (lambda text: send_telegram_message(env_required("TELEGRAM_BOT_TOKEN"), env_required("TELEGRAM_CHAT_ID"), text))
+                        (lambda text: send_telegram_message(env_required("TELEGRAM_BOT_TOKEN"), env_required("TELEGRAM_CHAT_ID"), escape_html(text)))
                         if telegram_enabled
                         else None
                     )
@@ -1910,7 +1984,7 @@ def main() -> int:
                                 smtp_port=int(os.getenv("SMTP_PORT", "587")),
                                 smtp_username=env_required("SMTP_USERNAME"),
                                 smtp_password=env_required("SMTP_PASSWORD"),
-                                email_from=os.getenv("EMAIL_FROM", os.getenv("SMTP_USERNAME", "")),
+                                email_from=os.getenv("EMAIL_FROM") or os.getenv("SMTP_USERNAME", ""),
                                 email_to=env_required("EMAIL_TO"),
                                 subject="🎯 From your watchlist",
                                 text_body=text,
@@ -1920,13 +1994,14 @@ def main() -> int:
                         if email_enabled
                         else None
                     )
-                    sent = send_watchlist_alerts(matches, db_conn, telegram_sender, email_sender)
+                    failed_before = len(failures)
+                    sent = send_watchlist_alerts(matches, db_conn, telegram_sender, email_sender, failures)
                     # A "channel-send" per match per enabled channel — with both
                     # Telegram and email on, one match can account for 2. Compare
                     # against that ceiling, not len(matches), or this goes
                     # negative the moment more than one channel is enabled.
                     enabled_channels = sum(1 for s in (telegram_sender, email_sender) if s)
-                    already_notified = len(matches) * enabled_channels - sent
+                    already_notified = len(matches) * enabled_channels - sent - (len(failures) - failed_before)
                     print(
                         f"Watchlist check: {len(matches)} match(es), sent {sent} new alert(s)"
                         + (f", {already_notified} already notified previously" if already_notified else "")
@@ -1935,6 +2010,7 @@ def main() -> int:
                     print(f"Watchlist check: 0 matches for {len(owner_emails)} owner email(s)")
             except Exception as exc:  # pragma: no cover
                 print(f"Watchlist-alert step failed (non-fatal): {type(exc).__name__}", file=sys.stderr)
+                reset_transaction(db_conn)
 
     # Per-account alerts. Separate from the owner block above on purpose: that
     # one is env-configured and fires through whichever channels the
@@ -1947,7 +2023,13 @@ def main() -> int:
     if db_conn is not None and not dry_run and os.getenv("SMTP_HOST"):
         try:
             per_user = find_watchlist_matches_by_user(alert_digest, db_conn)
-            if per_user:
+            missing = [name for name in ("SMTP_USERNAME", "SMTP_PASSWORD") if not os.getenv(name)]
+            if per_user and missing:
+                # Unlike one bounced address, this loses every alert on every run.
+                failures.append(
+                    f"Per-user watchlist alerts not sent to {len(per_user)} account(s): missing {', '.join(missing)}"
+                )
+            elif per_user:
 
                 def _send_user_email(to_address: str, subject: str, text: str) -> None:
                     send_email_message(
@@ -1955,7 +2037,7 @@ def main() -> int:
                         smtp_port=int(os.getenv("SMTP_PORT", "587")),
                         smtp_username=env_required("SMTP_USERNAME"),
                         smtp_password=env_required("SMTP_PASSWORD"),
-                        email_from=os.getenv("EMAIL_FROM", os.getenv("SMTP_USERNAME", "")),
+                        email_from=os.getenv("EMAIL_FROM") or os.getenv("SMTP_USERNAME", ""),
                         email_to=to_address,
                         subject=subject,
                         text_body=text,

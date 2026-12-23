@@ -23,7 +23,7 @@ export default function Watched() {
         onMoveBack={wl.moveToWatchlist}
         onAddToWatchLater={(dbId) => {
           const m = wl.watched.find((i) => i.dbId === dbId);
-          if (m) wl.addToWatchLater(m);
+          return m ? wl.addToWatchLater(m) : false;
         }}
         onAddToList={(dbId) => {
           const m = wl.watched.find((i) => i.dbId === dbId);

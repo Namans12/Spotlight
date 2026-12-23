@@ -14,7 +14,7 @@ vi.mock('@/contexts/watchlist-context', () => ({ useWatchlistContext: () => stat
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isAuthenticated: state.isAuthenticated }) }));
 vi.mock('@/lib/tmdb', () => ({ discover: vi.fn().mockResolvedValue([]), getTrending: vi.fn(), getPopularMovies: vi.fn(), getPopularTV: vi.fn(), getYouMayAlsoLike: vi.fn() }));
 vi.mock('@/lib/providers', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/providers')>(), fetchProvidersBatch: vi.fn() }));
-import { getTrending, getPopularMovies, getPopularTV } from '@/lib/tmdb';
+import { discover, getTrending, getPopularMovies, getPopularTV, getYouMayAlsoLike } from '@/lib/tmdb';
 import { fetchProvidersBatch } from '@/lib/providers';
 
 function renderPage() {
@@ -133,4 +133,50 @@ it('warns about partial checks, keeps verified options and retries', async () =>
   expect(within(screen.getByRole('region', { name: 'Your options' })).getByText('Comedy choice')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Try those checks again' }));
   await waitFor(() => expect(screen.queryByText(/Some availability and runtime checks failed/)).not.toBeInTheDocument());
+});
+
+it('says it is looking while a changed filter loads, not that there are no matches', async () => {
+  const user = userEvent.setup(); renderPage();
+  await user.click(await screen.findByRole('button', { name: 'Find something to watch' }));
+  const waiting: ((movies: Movie[]) => void)[] = [];
+  vi.mocked(discover).mockImplementation(() => new Promise(resolve => { waiting.push(resolve); }));
+  await user.selectOptions(screen.getByLabelText('Mood'), 'light');
+  const results = screen.getByRole('region', { name: 'Your options' });
+  expect(within(results).getByRole('status')).toHaveTextContent('Finding options…');
+  expect(within(results).queryByText(/No matches/)).not.toBeInTheDocument();
+  waiting.forEach(answer => answer([]));
+  expect(await within(results).findByText('Comedy choice')).toBeInTheDocument();
+});
+
+it('keeps the options on screen when one of them is saved', async () => {
+  vi.mocked(discover).mockResolvedValue([]);
+  vi.mocked(getYouMayAlsoLike).mockReset().mockReturnValue(new Promise(() => {}));
+  state.isAuthenticated = true;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const app = () => <QueryClientProvider client={client}><MemoryRouter><Tonight /></MemoryRouter></QueryClientProvider>;
+  const user = userEvent.setup();
+  const view = render(app());
+  await user.click(await screen.findByRole('button', { name: 'Find something to watch' }));
+  const before = screen.getAllByRole('article').map(card => card.querySelector('h3')!.textContent);
+
+  state.watchlist = [{ ...movie(1, 'Comedy choice'), dbId: 1, addedAt: 5 }] as never;
+  view.rerender(app());
+  expect(screen.getAllByRole('article').map(card => card.querySelector('h3')!.textContent)).toEqual(before);
+  expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
+  expect(getYouMayAlsoLike).not.toHaveBeenCalled();
+  state.watchlist = [];
+});
+
+it('waits for the saved list before choosing what to base recommendations on', async () => {
+  vi.mocked(discover).mockResolvedValue([]);
+  vi.mocked(getYouMayAlsoLike).mockReset().mockResolvedValue([]);
+  Object.assign(state, { isAuthenticated: true, isLoading: true });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const app = () => <QueryClientProvider client={client}><MemoryRouter><Tonight /></MemoryRouter></QueryClientProvider>;
+  const view = render(app());
+  await waitFor(() => expect(getTrending).toHaveBeenCalled());
+  Object.assign(state, { isLoading: false, watchlist: [{ ...movie(7, 'Saved one'), dbId: 7, addedAt: 5 }] });
+  view.rerender(app());
+  await waitFor(() => expect(getYouMayAlsoLike).toHaveBeenCalledWith('movie', 7));
+  state.watchlist = [];
 });

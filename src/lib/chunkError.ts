@@ -28,7 +28,7 @@ const RELOAD_COOLDOWN_MS = 30_000;
 export function isChunkLoadError(error: unknown): boolean {
   const text =
     error instanceof Error ? `${error.name} ${error.message}` : String(error ?? '');
-  return /Loading chunk|Loading CSS chunk|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|dynamically imported module|ChunkLoadError/i.test(
+  return /Loading chunk|Loading CSS chunk|Unable to preload CSS|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|dynamically imported module|ChunkLoadError/i.test(
     text,
   );
 }
@@ -63,20 +63,15 @@ export function reloadForStaleChunk(): boolean {
 }
 
 /**
- * Vite fires `vite:preloadError` when its module-preload helper can't fetch a
- * dynamic import. Catching it here recovers the tab *before* React renders the
- * failure, which is the difference between a flicker and a blank screen.
+ * Recovers from a chunk failure that no component is waiting on.
+ *
+ * Route chunks need nothing here: Vite rethrows the failure, `lazy()` hands it
+ * to the route error boundary, and that reloads behind the loading state.
+ * Vite's own `vite:preloadError` event is left alone on purpose. Cancelling it
+ * makes the import resolve to nothing, and the page then fails with an error
+ * that no longer says it is a stale build.
  */
 export function installChunkErrorRecovery(): void {
-  window.addEventListener('vite:preloadError', (event) => {
-    // Suppress Vite's default rethrow; we're handling recovery ourselves.
-    event.preventDefault();
-    if (!reloadForStaleChunk()) {
-      // Cooldown active: let the route error boundary show a real message.
-      console.error('[spotlight] chunk preload failed and reload is on cooldown', event);
-    }
-  });
-
   // A rejected `import()` that nothing awaited still means the build is stale.
   window.addEventListener('unhandledrejection', (event) => {
     if (isChunkLoadError(event.reason)) {

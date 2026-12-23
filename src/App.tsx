@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { lazy } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -10,9 +10,10 @@ import { AgentChat } from '@/webmcp/AgentChat';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAuth } from '@/components/auth/RequireAuth';
 import { IntroGate } from '@/components/intro/IntroGate';
+import { PerPath } from '@/components/system/PerPath';
 import { RouteErrorBoundary } from '@/components/system/RouteErrorBoundary';
-import { RouteFallback } from '@/components/system/RouteFallback';
 
+const NotFound = lazy(() => import('./routes/NotFound'));
 const Home = lazy(() => import('./routes/Home'));
 const Calendar = lazy(() => import('./routes/Calendar'));
 const Search = lazy(() => import('./routes/Search'));
@@ -30,10 +31,6 @@ const WatchLater = lazy(() => import('./routes/list/WatchLater'));
 const Watched = lazy(() => import('./routes/list/Watched'));
 const CustomLists = lazy(() => import('./routes/list/CustomLists'));
 
-function NotFound() {
-  return <p className="text-center text-sm text-muted-foreground py-20">Page not found.</p>;
-}
-
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <WebMcpBridge />
@@ -43,49 +40,46 @@ const App = () => (
         <IntroGate>
           <Toaster />
           <BrowserRouter>
-            {/* Boundary sits above Suspense so it catches a *rejected* lazy
-                import (a stale chunk after a deploy), which Suspense itself
-                rethrows rather than handles. */}
+            {/* For the shell itself. Pages have their own boundary and loading
+                state inside AppShell. */}
             <RouteErrorBoundary>
-              <Suspense fallback={<RouteFallback />}>
-                <Routes>
-                  <Route element={<AppShell />}>
-                    <Route path="/" element={<Home />} />
-                    <Route path="/calendar" element={<Calendar />} />
-                    <Route path="/search" element={<Search />} />
-                    <Route path="/browse" element={<Browse />} />
-                    <Route path="/duel" element={<Duel />} />
-                    <Route path="/tonight" element={<Tonight />} />
-                    <Route path="/title/:type/:id" element={<TitleDetail />} />
-                    <Route path="/title/:type/:id/connections" element={<TitleConnections />} />
-                    <Route path="/person/:id" element={<PersonDetail />} />
-                    <Route path="/login" element={<Login />} />
-                    <Route
-                      path="/wrapped"
-                      element={
-                        <RequireAuth>
-                          <Wrapped />
-                        </RequireAuth>
-                      }
-                    />
-                    <Route
-                      path="/list"
-                      element={
-                        <RequireAuth>
-                          <ListLayout />
-                        </RequireAuth>
-                      }
-                    >
-                      <Route index element={<Navigate to="watchlist" replace />} />
-                      <Route path="watchlist" element={<Watchlist />} />
-                      <Route path="later" element={<WatchLater />} />
-                      <Route path="watched" element={<Watched />} />
-                      <Route path="lists" element={<CustomLists />} />
-                    </Route>
-                    <Route path="*" element={<NotFound />} />
+              <Routes>
+                <Route element={<AppShell />}>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/calendar" element={<Calendar />} />
+                  <Route path="/search" element={<Search />} />
+                  <Route path="/browse" element={<Browse />} />
+                  <Route path="/duel" element={<Duel />} />
+                  <Route path="/tonight" element={<Tonight />} />
+                  <Route path="/title/:type/:id" element={<PerPath><TitleDetail /></PerPath>} />
+                  <Route path="/title/:type/:id/connections" element={<PerPath><TitleConnections /></PerPath>} />
+                  <Route path="/person/:id" element={<PerPath><PersonDetail /></PerPath>} />
+                  <Route path="/login" element={<Login />} />
+                  <Route
+                    path="/wrapped"
+                    element={
+                      <RequireAuth>
+                        <Wrapped />
+                      </RequireAuth>
+                    }
+                  />
+                  <Route
+                    path="/list"
+                    element={
+                      <RequireAuth>
+                        <ListLayout />
+                      </RequireAuth>
+                    }
+                  >
+                    <Route index element={<Navigate to="watchlist" replace />} />
+                    <Route path="watchlist" element={<Watchlist />} />
+                    <Route path="later" element={<WatchLater />} />
+                    <Route path="watched" element={<Watched />} />
+                    <Route path="lists" element={<CustomLists />} />
                   </Route>
-                </Routes>
-              </Suspense>
+                  <Route path="*" element={<NotFound />} />
+                </Route>
+              </Routes>
             </RouteErrorBoundary>
           </BrowserRouter>
         </IntroGate>

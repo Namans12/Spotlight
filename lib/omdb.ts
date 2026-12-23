@@ -115,9 +115,11 @@ export function parseOmdbPayload(payload: unknown): OmdbRatings {
   };
 }
 
-async function getJson(url: string): Promise<Record<string, unknown> | null> {
+async function getJson(url: string, deadline = Infinity): Promise<Record<string, unknown> | null> {
+  const remaining = Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now());
+  if (remaining <= 0) return null;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(remaining) });
     if (!res.ok) return null;
     const payload: unknown = await res.json();
     return payload && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : null;
@@ -131,7 +133,7 @@ async function getJson(url: string): Promise<Record<string, unknown> | null> {
 /** One OMDb request. Returns null when the answer is unknown (no key, network
  *  error, bad payload) — callers must NOT cache null. A resolved object with
  *  `notFound: true` is a real answer and SHOULD be cached. */
-export async function fetchOmdbRatings(lookup: OmdbLookup): Promise<OmdbRatings | null> {
+export async function fetchOmdbRatings(lookup: OmdbLookup, deadline?: number): Promise<OmdbRatings | null> {
   const apiKey = process.env.OMDB_API_KEY;
   if (!apiKey) return null;
 
@@ -145,7 +147,7 @@ export async function fetchOmdbRatings(lookup: OmdbLookup): Promise<OmdbRatings 
     return null;
   }
 
-  const payload = await getJson(`${OMDB_BASE_URL}?${params.toString()}`);
+  const payload = await getJson(`${OMDB_BASE_URL}?${params.toString()}`, deadline);
   if (!payload) return null;
 
   const ratings = parseOmdbPayload(payload);
@@ -158,7 +160,11 @@ export async function fetchOmdbRatings(lookup: OmdbLookup): Promise<OmdbRatings 
  *  external ids, appended here so it stays one TMDB call either way. Title and
  *  year come back too, as the fallback for titles TMDB has no IMDb id for.
  *  Returns null when TMDB is unreachable or unconfigured. */
-export async function resolveOmdbLookup(mediaType: "movie" | "tv", tmdbId: number): Promise<OmdbLookup | null> {
+export async function resolveOmdbLookup(
+  mediaType: "movie" | "tv",
+  tmdbId: number,
+  deadline?: number,
+): Promise<OmdbLookup | null> {
   const apiKey = process.env.TMDB_API_KEY;
   if (!apiKey) return null;
 
@@ -167,7 +173,7 @@ export async function resolveOmdbLookup(mediaType: "movie" | "tv", tmdbId: numbe
       ? `${TMDB_BASE_URL}/movie/${tmdbId}?api_key=${apiKey}`
       : `${TMDB_BASE_URL}/tv/${tmdbId}?api_key=${apiKey}&append_to_response=external_ids`;
 
-  const payload = await getJson(url);
+  const payload = await getJson(url, deadline);
   if (!payload) return null;
 
   const externalIds = payload.external_ids;

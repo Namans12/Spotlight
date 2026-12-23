@@ -7,6 +7,11 @@
 @import "tw-animate-css";
 
 :root {
+  /* Native selects, checkboxes and scrollbars follow the page. Without it they
+     rendered as white boxes on black. */
+  color-scheme: dark;
+  accent-color: var(--accent);
+
   --background: #000000;
   --foreground: #e8e1d8;
 
@@ -24,7 +29,9 @@
   --secondary-foreground: #cbc3bc;
 
   --muted: #3b3738;
-  --muted-foreground: #948b81;
+  /* 5.2:1 on --card and 4.6:1 on --secondary; the previous #948b81 was 3.96
+     and 3.5, under the 4.5 that small text needs. */
+  --muted-foreground: #aaa196;
 
   --accent: #ccac7c;
   --accent-end: #b99079;
@@ -52,6 +59,7 @@
   --control-h: 2.25rem;       /* 36px  — every button, input and select */
   --control-h-lg: 2.75rem;    /* 44px  — a page's primary input, e.g. Search */
   --chip-h: 1.75rem;          /* 28px  — filter chips and badges */
+  --bottom-nav-h: 3.75rem;    /* 60px  — phone tab bar */
   --rail-item: 2.5rem;        /* 40px  — nav icon box, centred in the rail */
   --gutter: 1.5rem;           /* 24px  — page and bar side padding */
 
@@ -62,7 +70,7 @@
   --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
 
   --watched: #8fa37a;
-  --danger: #b5605a;
+  --danger: #d98880;
   --gold: #d9bd8f;
 
   --font-sans: 'Synonym', system-ui, -apple-system, sans-serif;
@@ -110,6 +118,7 @@
   --spacing-control-lg: var(--control-h-lg);
   --spacing-chip: var(--chip-h);
   --spacing-rail-item: var(--rail-item);
+  --spacing-bottom-nav: var(--bottom-nav-h);
   --spacing-gutter: var(--gutter);
 
   --radius-lg: var(--radius);
@@ -178,6 +187,22 @@
     vertical-align: middle;
   }
 
+  /* One visible keyboard focus style everywhere; controls that draw their own
+     ring opt out with focus-visible:outline-none. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
   /* Global button press feedback */
   button, [role="button"] {
     transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
@@ -225,6 +250,30 @@
     .shell-content {
       transition: none;
     }
+  }
+
+  /* Poster grids. Two across on a phone so titles and buttons stay readable,
+     then as many fixed-width posters as fit. */
+  .poster-flow {
+    --poster-w: calc((100vw - 2rem - 0.75rem) / 2);
+    display: grid;
+    gap: 1.25rem 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--poster-w), 100%), 1fr));
+  }
+  /* A platform's posters, sized to its own count so that short groups share a
+     line instead of each taking a full row. --n is set inline. */
+  .poster-group {
+    --poster-w: calc((100vw - 2rem - 0.75rem) / 2);
+    --gap: 0.75rem;
+    display: grid;
+    gap: 1.25rem var(--gap);
+    grid-template-columns: repeat(auto-fill, var(--poster-w));
+    width: calc(var(--n) * var(--poster-w) + (var(--n) - 1) * var(--gap));
+    max-width: 100%;
+  }
+  @media (min-width: 640px) {
+    .poster-flow { --poster-w: 9rem; column-gap: 1rem; }
+    .poster-group { --poster-w: 9.25rem; --gap: 1rem; }
   }
 
   .hide-scrollbar {

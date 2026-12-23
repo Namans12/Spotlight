@@ -11,9 +11,9 @@ interface ProviderGroupProps {
 
 export function ProviderGroup({ provider, items, linkBase, ratingFor }: ProviderGroupProps) {
   return (
-    <div className="space-y-2">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{provider}</p>
-      <ReleaseGrid items={items} linkBase={linkBase} ratingFor={ratingFor} />
+    <div className="min-w-0 max-w-full space-y-2">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{provider}</h3>
+      <ReleaseGrid items={items} linkBase={linkBase} ratingFor={ratingFor} packed />
     </div>
   );
 }

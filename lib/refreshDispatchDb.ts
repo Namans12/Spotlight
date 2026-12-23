@@ -19,6 +19,7 @@ export const PER_USER_DAILY_QUOTA = 5;
 
 export type RateLimitDenied = { allowed: false; retryAfterSeconds: number; reason: string };
 export type RateLimitCheck = { allowed: true } | RateLimitDenied;
+export type RefreshClaim = { allowed: true; dispatchId: number } | RateLimitDenied;
 
 /** Narrows a check to its denied branch.
  *
@@ -31,7 +32,7 @@ export type RateLimitCheck = { allowed: true } | RateLimitDenied;
  *
  *  A user-defined type predicate narrows regardless of that flag, so this
  *  works under every config in the repo instead of only the strict ones. */
-export function isRateLimited(check: RateLimitCheck): check is RateLimitDenied {
+export function isRateLimited(check: RateLimitCheck | RefreshClaim): check is RateLimitDenied {
   return check.allowed === false;
 }
 
@@ -39,7 +40,7 @@ function pluralize(n: number, unit: string): string {
   return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
-export async function checkRefreshRateLimit(sql: postgres.Sql, userId: number): Promise<RateLimitCheck> {
+async function checkRefreshRateLimit(sql: postgres.TransactionSql, userId: number): Promise<RateLimitCheck> {
   const [globalRow] = await sql`SELECT dispatched_at FROM refresh_dispatches ORDER BY dispatched_at DESC LIMIT 1`;
   if (globalRow) {
     const remainingMs = GLOBAL_COOLDOWN_MINUTES * 60_000 - (Date.now() - new Date(globalRow.dispatched_at).getTime());
@@ -74,6 +75,20 @@ export async function checkRefreshRateLimit(sql: postgres.Sql, userId: number): 
   return { allowed: true };
 }
 
-export async function recordRefreshDispatch(sql: postgres.Sql, userId: number, ok: boolean): Promise<void> {
-  await sql`INSERT INTO refresh_dispatches (user_id, ok) VALUES (${userId}, ${ok})`;
+/** Checks both limits and records the attempt as one step, so simultaneous
+ *  requests cannot all pass the check before any of them is counted. Recorded
+ *  as not-ok until markRefreshDispatched says GitHub accepted it. */
+export async function claimRefreshDispatch(sql: postgres.Sql, userId: number): Promise<RefreshClaim> {
+  return sql.begin(async (tx): Promise<RefreshClaim> => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('refresh_dispatches', 0))`;
+    const check = await checkRefreshRateLimit(tx, userId);
+    if (isRateLimited(check)) return check;
+    const [row] = await tx`INSERT INTO refresh_dispatches (user_id, ok) VALUES (${userId}, false) RETURNING id`;
+    return { allowed: true, dispatchId: Number(row.id) };
+  });
+}
+
+/** Counts a claimed dispatch against its user's daily quota. */
+export async function markRefreshDispatched(sql: postgres.Sql, dispatchId: number): Promise<void> {
+  await sql`UPDATE refresh_dispatches SET ok = true WHERE id = ${dispatchId}`;
 }

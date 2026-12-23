@@ -46,13 +46,32 @@ describe('what counts as this year', () => {
     expect(stats.year).toBe(2026);
   });
 
-  // You can mark a film you saw in March at any point. The mark belongs to
-  // your year even though the row was created today.
-  it('counts everything marked seen, regardless of when it was saved', () => {
+  // `addedAt` on a watched row is when it was marked: the server resets it on
+  // every move (lib/watchlistDb.ts). So a film saved years ago and marked this
+  // year counts, and one marked in an earlier year belongs to that year.
+  it('counts what was marked seen this year, and nothing from earlier years', () => {
     const stats = computeWrapped(
-      build({ watched: [item({ id: 1, addedAt: Date.parse('2021-01-01') })] }),
+      build({
+        watched: [
+          item({ id: 1, title: 'This year', addedAt: Date.parse('2026-03-01') }),
+          item({ id: 2, title: 'Earlier', addedAt: Date.parse('2021-01-01') }),
+          item({ id: 3, mediaType: 'tv', addedAt: Date.parse('2021-01-01') }),
+        ],
+        runtimeFor: (_t, id) => (id === 2 ? 240 : 100),
+      }),
     );
-    expect(stats.seenThisYear).toBe(1);
+    expect(stats).toMatchObject({ seenThisYear: 1, minutesFromFilms: 100, seriesSeen: 0, longestFilm: { title: 'This year' } });
+  });
+
+  it('is too thin to report on when only earlier years have titles', () => {
+    const old = [1, 2, 3, 4, 5, 6].map((id) => item({ id, addedAt: Date.parse('2025-06-01') }));
+    expect(computeWrapped(build({ watched: old })).sparse).toBe(true);
+  });
+
+  it('counts titles that live in a custom list', () => {
+    const stats = computeWrapped(build({ customLists: [item({ id: 1, title: 'Listed' })] }));
+    expect(stats.savedThisYear).toBe(1);
+    expect(stats.oldestUnwatched?.title).toBe('Listed');
   });
 });
 

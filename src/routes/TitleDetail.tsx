@@ -20,6 +20,7 @@ import { useRating } from '@/hooks/useRatings';
 import { hasAnyScore } from '@/lib/ratings';
 import { tmdbBackdrop, tmdbPoster, tmdbLogo } from '@/lib/tmdbImage';
 import { formatRuntime, formatRuntimeLong } from '@/lib/format';
+import { FallbackImage } from '@/components/ui/fallback-image';
 import { CastRow } from '@/components/title/CastRow';
 import { FactsPanel } from '@/components/title/FactsPanel';
 import { SeasonProgress } from '@/components/title/SeasonProgress';
@@ -27,6 +28,7 @@ import { TrailerCard } from '@/components/title/TrailerCard';
 import { WatchNightIdeas } from '@/components/title/WatchNightIdeas';
 import {
   ArrowLeft,
+  ImageOff,
   Star,
   Clock,
   ExternalLink,
@@ -169,17 +171,11 @@ export default function TitleDetail() {
   return (
     <div className="space-y-5 -mt-6">
       <div className="relative -mx-4 sm:-mx-6 rounded-b-2xl overflow-hidden">
-        {backdrop ? (
-          <img
-            src={backdrop.src}
-            srcSet={backdrop.srcSet}
-            alt=""
-            decoding="async"
-            className="w-full h-52 sm:h-72 object-cover"
-          />
-        ) : (
-          <div className="w-full h-40 bg-secondary" />
-        )}
+        <FallbackImage
+          image={backdrop}
+          className="w-full h-52 sm:h-72 lg:h-96 object-cover object-top"
+          fallback={<div className="w-full h-40 bg-secondary" />}
+        />
         <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
         <button
           type="button"
@@ -221,15 +217,15 @@ export default function TitleDetail() {
 
       <div className="px-1 -mt-16 sm:-mt-20 relative flex gap-4 items-end">
         <div className="w-24 h-36 sm:w-28 sm:h-40 rounded-xl overflow-hidden bg-secondary border-2 border-background shrink-0 shadow-lg">
-          {poster && (
-            <img
-              src={poster.src}
-              srcSet={poster.srcSet}
-              alt=""
-              decoding="async"
-              className="w-full h-full object-cover"
-            />
-          )}
+          <FallbackImage
+            image={poster}
+            className="w-full h-full object-cover"
+            fallback={
+              <div className="no-poster-stripes grid h-full place-items-center text-muted-foreground">
+                <ImageOff size={24} aria-hidden />
+              </div>
+            }
+          />
         </div>
         <div className="min-w-0 pb-1">
           {/* Visually replaced by the logo art over the backdrop when one
