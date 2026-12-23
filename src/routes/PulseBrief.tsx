@@ -16,7 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { usePulseGuess } from '@/hooks/usePulseGuess';
 import { HttpError } from '@/lib/http';
 import { PulseApiError, pulseConfigured, readProfile, saveProfile, streamBrief, type TitleParams } from '@/lib/pulseApi';
-import { businessTypeLabel, getPulseCity } from '@/lib/pulseCities';
+import { currencySymbol, businessTypeLabel, getPulseCity } from '@/lib/pulseCities';
 import { SECTION_TITLES } from '@/lib/pulseCopy';
 import { formatReleaseDateFull } from '@/lib/pulseFormat';
 import { BRIEF_SECTIONS, briefReducer, initialBriefState, sectionView } from '@/lib/pulseSections';
@@ -216,7 +216,7 @@ function BriefStream({ city, type, mediaType, tmdbId }: TitleParams) {
   // Nothing more is coming: a section still waiting should say so, not shimmer.
   const stalled = state.interrupted || failure !== null;
   const refreshing = streaming && Object.keys(state.stale).length > 0;
-  const currency = cityInfo.country === 'IN' ? '₹' : '$';
+  const currency = currencySymbol(cityInfo.country);
 
   const render = (key: BriefSectionKey) => {
     const view = sectionView(state, key);

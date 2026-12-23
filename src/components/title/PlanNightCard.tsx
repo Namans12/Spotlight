@@ -5,7 +5,7 @@ import type { EvidenceSection, NamedEntity, PlanNightResponse, Provenance, Venue
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchPlanNight, PulseApiError, pulseConfigured } from '@/lib/pulseApi';
 import { inviteText } from '@/lib/planNightInvite';
-import { getPulseCity, PULSE_CITIES } from '@/lib/pulseCities';
+import { currencySymbol, getPulseCity, PULSE_CITIES } from '@/lib/pulseCities';
 
 interface PlanNightCardProps {
   mediaType: 'movie' | 'tv';
@@ -18,8 +18,6 @@ const BUTTON =
   'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-4 text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 const PRIMARY = `${BUTTON} bg-accent text-accent-foreground hover:brightness-110 disabled:pointer-events-none disabled:opacity-50`;
 const SECONDARY = `${BUTTON} bg-secondary text-foreground hover:bg-card-hover`;
-
-const currencyFor = (country: string | undefined) => (country === 'IN' ? '₹' : '$');
 
 function PriceMarks({ level, symbol }: { level: number; symbol: string }) {
   const n = Math.min(4, Math.max(1, Math.round(level)));
@@ -70,7 +68,7 @@ function Unavailable({ section, what, onRetry, busy }: { section: EvidenceSectio
 
 function Results({ data, title, inviteTitle, mediaType, country, onRetry, busy }: { data: PlanNightResponse; title: string; inviteTitle: string | null; mediaType: 'movie' | 'tv'; country: string | undefined; onRetry: () => void; busy: boolean }) {
   const { places, artists, cityName } = data;
-  const symbol = currencyFor(country);
+  const symbol = currencySymbol(country);
   const venues = hasRows(places) ? (places.data as Venue[]) : [];
   const names = hasRows(artists) ? (artists.data as NamedEntity[]) : [];
   const text = inviteText(inviteTitle, cityName, venues, mediaType);

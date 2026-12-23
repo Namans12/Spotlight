@@ -112,13 +112,13 @@ describe('PlanNightCard results', () => {
     expect(chips.map((c) => c.textContent)).toEqual(['Artist 1', 'Artist 2']);
   });
 
-  it('omits address and price when the place has none, and uses the dollar sign outside India', async () => {
+  it('omits address and price when the place has none, and uses the currency sign of the city', async () => {
     vi.mocked(fetchPlanNight).mockResolvedValue(response({ cityName: 'London', places: ok([venue(1), venue(2, { priceLevel: 3 })]) }));
     renderCard();
     await plan('london');
     await screen.findByText('Cafe 1');
     expect(screen.getAllByLabelText(/^Price level/)).toHaveLength(1);
-    expect(screen.getByLabelText('Price level 3 of 4').textContent).toContain('$$$');
+    expect(screen.getByLabelText('Price level 3 of 4').textContent).toContain('£££');
   });
 
   it('falls back to "this title" in the heading when the page has no title', async () => {

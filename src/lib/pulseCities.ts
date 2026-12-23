@@ -23,6 +23,13 @@ export function isPulseCitySlug(slug: unknown): slug is string {
   return typeof slug === 'string' && BY_SLUG.has(slug);
 }
 
+const CURRENCY: Record<string, string> = { IN: '₹', GB: '£', US: '$' };
+
+/** The symbol price levels are drawn with ("₹₹" of four). */
+export function currencySymbol(country: string | undefined): string {
+  return CURRENCY[country ?? ''] ?? '$';
+}
+
 // Labels mirror BUSINESS_TYPES in services/pulse/src/businessTypes.ts. They
 // are repeated rather than imported because that module pulls in the service's
 // server-only code; the ids are what must match, and the type system enforces

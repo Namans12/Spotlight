@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import raw from '../../data/pulse_cities.json';
-import { BUSINESS_TYPE_OPTIONS, PULSE_CITIES, getPulseCity, isBusinessType, isPulseCitySlug } from './pulseCities';
+import { BUSINESS_TYPE_OPTIONS, PULSE_CITIES, currencySymbol, getPulseCity, isBusinessType, isPulseCitySlug } from './pulseCities';
 
 describe('pulseCities', () => {
   it('mirrors every city in data/pulse_cities.json, in order, with only slug, name and country', () => {
@@ -23,5 +23,14 @@ describe('pulseCities', () => {
     expect(isBusinessType('creator')).toBe(false);
     expect(isBusinessType('toString')).toBe(false);
     expect(isBusinessType(null)).toBe(false);
+  });
+});
+
+describe('currencySymbol', () => {
+  it('has a symbol for every launch country, and falls back to dollars', () => {
+    expect(currencySymbol(getPulseCity('delhi')?.country)).toBe('₹');
+    expect(currencySymbol(getPulseCity('london')?.country)).toBe('£');
+    expect(currencySymbol(getPulseCity('new-york')?.country)).toBe('$');
+    expect(currencySymbol(undefined)).toBe('$');
   });
 });
