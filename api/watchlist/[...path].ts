@@ -4,7 +4,15 @@ import { requireUserId } from "../../lib/auth.js";
 import { getWatchlistState, addWatchlistItem, reorderBucket, createCustomList } from "../../lib/watchlistDb.js";
 import { setProgress, clearProgress } from "../../lib/progressDb.js";
 import { setOpinion, clearOpinion } from "../../lib/opinionsDb.js";
-import type { AddWatchlistItemBody, Bucket } from "../../shared/types/watchlist.js";
+import { parseId, readJsonObject } from "../../lib/http.js";
+import {
+  parseAddItem,
+  parseEpisodeNumber,
+  parseListName,
+  parsePlacement,
+  sendJson,
+  sendWatchlistError,
+} from "../../lib/watchlistHttp.js";
 
 // Catch-all for the FLAT /api/watchlist/* routes (state, items, reorder,
 // lists) — Vercel Hobby caps a deployment at 12 serverless functions, so these
@@ -22,27 +30,8 @@ import type { AddWatchlistItemBody, Bucket } from "../../shared/types/watchlist.
 // runs, which is why every route here lives on a named sub-path rather than
 // the catch-all's own root.
 
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let data = "";
-    req.on("data", (chunk) => (data += chunk));
-    req.on("end", () => resolve(data));
-    req.on("error", reject);
-  });
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown) {
-  res.statusCode = status;
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  if (body === undefined) {
-    res.end();
-  } else {
-    res.end(JSON.stringify(body));
-  }
-}
-
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  const userId = requireUserId(req, res);
+  const userId = await requireUserId(req, res);
   if (userId === null) return;
 
   const url = new URL(req.url ?? "/", "http://localhost");
@@ -61,11 +50,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     // /api/watchlist/items
     if (segments.length === 1 && segments[0] === "items") {
       if (req.method !== "POST") return sendJson(res, 405, { error: "method not allowed" });
-      const body: AddWatchlistItemBody = JSON.parse(await readBody(req));
-      if (!body.tmdbId || !body.mediaType || !body.bucket) {
-        return sendJson(res, 400, { error: "tmdbId, mediaType, and bucket are required" });
-      }
-      return sendJson(res, 201, await addWatchlistItem(sql, userId, body));
+      const item = await addWatchlistItem(sql, userId, parseAddItem(await readJsonObject(req)));
+      if (!item) return sendJson(res, 404, { error: "list not found" });
+      return sendJson(res, 201, item);
     }
 
     // /api/watchlist/progress — where this account is up to in a series.
@@ -79,11 +66,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     // the absence of a pointer, not a pointer at episode zero.
     if (segments.length === 1 && segments[0] === "progress") {
       if (req.method !== "POST") return sendJson(res, 405, { error: "method not allowed" });
-      const body = JSON.parse(await readBody(req));
-      const tmdbId = Number(body?.tmdbId);
-      const mediaType = body?.mediaType;
+      const body = await readJsonObject(req);
+      const tmdbId = parseId(body.tmdbId);
+      const mediaType = body.mediaType;
 
-      if (!Number.isFinite(tmdbId) || tmdbId <= 0 || mediaType !== "tv") {
+      if (tmdbId === null || mediaType !== "tv") {
         return sendJson(res, 400, { error: "tmdbId and mediaType 'tv' are required" });
       }
 
@@ -92,13 +79,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         return sendJson(res, 200, { ok: true });
       }
 
-      const season = Number(body?.season);
-      const episode = Number(body?.episode);
+      const season = parseEpisodeNumber(body.season);
+      const episode = parseEpisodeNumber(body.episode);
       // Rejected rather than clamped. The client already knows the season list
       // and clamps before sending (src/lib/progress.ts); a request arriving
       // here with season 0 is a bug or a hand-rolled call, and silently
       // rewriting it to something else would hide both.
-      if (!Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1) {
+      if (season === null || episode === null) {
         return sendJson(res, 400, { error: "season and episode must be positive integers, or season null to clear" });
       }
 
@@ -117,11 +104,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     // a data point the taste profile has to weigh, and nobody means it.
     if (segments.length === 1 && segments[0] === "opinion") {
       if (req.method !== "POST") return sendJson(res, 405, { error: "method not allowed" });
-      const body = JSON.parse(await readBody(req));
-      const tmdbId = Number(body?.tmdbId);
-      const mediaType = body?.mediaType;
+      const body = await readJsonObject(req);
+      const tmdbId = parseId(body.tmdbId);
+      const mediaType = body.mediaType;
 
-      if (!Number.isFinite(tmdbId) || tmdbId <= 0 || (mediaType !== "movie" && mediaType !== "tv")) {
+      if (tmdbId === null || (mediaType !== "movie" && mediaType !== "tv")) {
         return sendJson(res, 400, { error: "tmdbId and mediaType (movie|tv) are required" });
       }
 
@@ -140,11 +127,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     // /api/watchlist/reorder
     if (segments.length === 1 && segments[0] === "reorder") {
       if (req.method !== "POST") return sendJson(res, 405, { error: "method not allowed" });
-      const body: { bucket: Bucket; listId?: number | null; orderedIds: number[] } = JSON.parse(await readBody(req));
-      if (!body.bucket || !Array.isArray(body.orderedIds)) {
+      const body = await readJsonObject(req);
+      const { bucket, listId } = parsePlacement(body);
+      const orderedIds = Array.isArray(body.orderedIds) ? body.orderedIds.map(parseId) : null;
+      if (!orderedIds || orderedIds.includes(null)) {
         return sendJson(res, 400, { error: "bucket and orderedIds are required" });
       }
-      await reorderBucket(sql, userId, body.bucket, body.listId ?? null, body.orderedIds);
+      await reorderBucket(sql, userId, bucket, listId, orderedIds as number[]);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -159,8 +148,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         );
       }
       if (req.method === "POST") {
-        const { name } = JSON.parse(await readBody(req));
-        if (!name || typeof name !== "string") return sendJson(res, 400, { error: "name is required" });
+        const name = parseListName((await readJsonObject(req)).name);
         return sendJson(res, 201, await createCustomList(sql, userId, name));
       }
       return sendJson(res, 405, { error: "method not allowed" });
@@ -168,10 +156,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     return sendJson(res, 404, { error: "not found" });
   } catch (err) {
-    // Logged in full, reported generically: a raw driver message can carry
-    // table names, column names, constraint names and connection detail, and
-    // this route is reachable by any signed-in user. Matches api/calendar.ts.
-    console.error("[watchlist] request failed", err);
-    return sendJson(res, 500, { error: "could not complete that request" });
+    return sendWatchlistError(res, err);
   }
 }

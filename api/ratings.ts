@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { getDb } from "../lib/db.js";
+import { parseId } from "../lib/http.js";
 import { isRateLimited } from "../lib/rateLimit.js";
 import { fetchOmdbRatings, omdbConfigured, resolveOmdbLookup } from "../lib/omdb.js";
 import {
@@ -30,6 +31,12 @@ import {
 const CACHE_CONTROL = "public, s-maxage=86400, stale-while-revalidate=604800";
 const MAX_BATCH_KEYS = 100;
 
+// Shared by the TMDB and OMDb calls a miss makes, to stay inside vercel.json's
+// 15s maxDuration.
+const LOOKUP_BUDGET_MS = 12_000;
+// OMDb allows 1,000 requests a day in total, so a miss costs several units.
+const OMDB_LOOKUP_COST = 4;
+
 function sendJson(res: ServerResponse, status: number, body: unknown, cacheControl: string) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -47,8 +54,8 @@ function parseBatchKeys(raw: string): RatingKey[] {
   for (const part of raw.split(",")) {
     const [mediaType, idRaw] = part.trim().split(":");
     if (mediaType !== "movie" && mediaType !== "tv") continue;
-    const tmdbId = Number(idRaw);
-    if (!Number.isFinite(tmdbId) || tmdbId <= 0) continue;
+    const tmdbId = parseId(idRaw);
+    if (tmdbId === null) continue;
 
     const key: RatingKey = { tmdbId, mediaType };
     const cacheKey = ratingCacheKey(key);
@@ -98,12 +105,13 @@ async function handleSingle(req: IncomingMessage, res: ServerResponse, key: Rati
     // a long TTL here would paint every other visitor to this title with one
     // spammer's empty answer for a day (same bug already fixed once in
     // api/relations.ts's rate-limit path).
-    if (isRateLimited(req)) return sendJson(res, 200, null, "no-store");
+    if (isRateLimited(req, OMDB_LOOKUP_COST)) return sendJson(res, 200, null, "no-store");
 
-    const lookup = await resolveOmdbLookup(key.mediaType, key.tmdbId);
+    const deadline = Date.now() + LOOKUP_BUDGET_MS;
+    const lookup = await resolveOmdbLookup(key.mediaType, key.tmdbId, deadline);
     if (!lookup || (!lookup.imdbId && !lookup.title)) return sendJson(res, 200, null, "no-store");
 
-    const ratings = await fetchOmdbRatings(lookup);
+    const ratings = await fetchOmdbRatings(lookup, deadline);
     // null means "we learned nothing" (network/parse failure) — not cacheable,
     // or the title would stay blank for the full TTL over a transient blip.
     if (!ratings) return sendJson(res, 200, null, "no-store");
@@ -126,8 +134,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (ids !== null) return handleBatch(res, ids);
 
   const mediaType = url.searchParams.get("type");
-  const tmdbId = Number(url.searchParams.get("id"));
-  if ((mediaType !== "movie" && mediaType !== "tv") || !Number.isFinite(tmdbId) || tmdbId <= 0) {
+  const tmdbId = parseId(url.searchParams.get("id"));
+  if ((mediaType !== "movie" && mediaType !== "tv") || tmdbId === null) {
     return sendJson(res, 400, { error: "type (movie|tv) and id, or ids=movie:1,tv:2, are required" }, "no-store");
   }
 

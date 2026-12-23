@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "http";
 import { getDb } from "../lib/db.js";
 import { getCalendarMonth } from "../lib/calendarDb.js";
 
-const MONTH_PATTERN = /^\d{4}-\d{2}$/;
+const MONTH_PATTERN = /^(?!0000)\d{4}-(?:0[1-9]|1[0-2])$/;
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");

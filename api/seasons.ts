@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import { getDb } from "../lib/db.js";
+import { parseId } from "../lib/http.js";
 import { isRateLimited } from "../lib/rateLimit.js";
 import { fetchNumberOfSeasons, tmdbConfigured } from "../lib/tmdbSeasons.js";
 import {
@@ -39,6 +40,8 @@ import {
 // than an error.
 
 const CACHE_CONTROL = "public, s-maxage=86400, stale-while-revalidate=604800";
+// A batch with gaps TMDB may fill in a moment.
+const PARTIAL_CACHE_CONTROL = "public, s-maxage=30, stale-while-revalidate=60";
 const MAX_BATCH_KEYS = 100;
 
 function sendJson(res: ServerResponse, status: number, body: unknown, cacheControl: string) {
@@ -59,8 +62,8 @@ function parseBatchKeys(raw: string): SeasonKey[] {
   for (const part of raw.split(",")) {
     const [mediaType, idRaw] = part.trim().split(":");
     if (mediaType !== "tv") continue;
-    const tmdbId = Number(idRaw);
-    if (!Number.isFinite(tmdbId) || tmdbId <= 0) continue;
+    const tmdbId = parseId(idRaw);
+    if (tmdbId === null) continue;
 
     const key: SeasonKey = { tmdbId, mediaType: "tv" };
     const cacheKey = seasonsCacheKey(key);
@@ -80,6 +83,8 @@ function parseBatchKeys(raw: string): SeasonKey[] {
 // cover them; a cache-only batch (the ratings equivalent) would leave the
 // same shows empty forever.
 const MAX_LIVE_FALLBACK = 30;
+// A live top-up is up to 30 TMDB calls, so it spends more of the caller's allowance.
+const LIVE_FALLBACK_COST = 4;
 
 async function handleBatch(req: IncomingMessage, res: ServerResponse, raw: string) {
   const keys = parseBatchKeys(raw);
@@ -102,9 +107,8 @@ async function handleBatch(req: IncomingMessage, res: ServerResponse, raw: strin
   const misses = keys.filter((key) => !cached.has(seasonsCacheKey(key)));
   // Same rate-limit rule as the single-title path: degrade to "no seasons"
   // rather than spend a burst of TMDB calls, and don't cache the artifact.
-  if (misses.length === 0 || !tmdbConfigured() || isRateLimited(req)) {
-    return sendJson(res, 200, payload, misses.length > 0 && isRateLimited(req) ? "no-store" : CACHE_CONTROL);
-  }
+  if (misses.length === 0 || !tmdbConfigured()) return sendJson(res, 200, payload, CACHE_CONTROL);
+  if (isRateLimited(req, LIVE_FALLBACK_COST)) return sendJson(res, 200, payload, "no-store");
 
   const toFetch = misses.slice(0, MAX_LIVE_FALLBACK);
   const results = await Promise.allSettled(
@@ -114,13 +118,16 @@ async function handleBatch(req: IncomingMessage, res: ServerResponse, raw: strin
       return upsertSeasons(sql, key, result.numberOfSeasons, result.notFound);
     }),
   );
+  let complete = toFetch.length === misses.length;
   results.forEach((outcome, i) => {
     if (outcome.status === "fulfilled" && outcome.value) {
       payload[seasonsCacheKey(toFetch[i])] = toSeasonsDTO(outcome.value);
+    } else {
+      complete = false;
     }
   });
 
-  return sendJson(res, 200, payload, CACHE_CONTROL);
+  return sendJson(res, 200, payload, complete ? CACHE_CONTROL : PARTIAL_CACHE_CONTROL);
 }
 
 async function handleSingle(req: IncomingMessage, res: ServerResponse, key: SeasonKey) {
@@ -165,8 +172,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (ids !== null) return handleBatch(req, res, ids);
 
   const mediaType = url.searchParams.get("type");
-  const tmdbId = Number(url.searchParams.get("id"));
-  if (mediaType !== "tv" || !Number.isFinite(tmdbId) || tmdbId <= 0) {
+  const tmdbId = parseId(url.searchParams.get("id"));
+  if (mediaType !== "tv" || tmdbId === null) {
     return sendJson(res, 400, { error: "type=tv and id, or ids=tv:1,tv:2, are required" }, "no-store");
   }
 

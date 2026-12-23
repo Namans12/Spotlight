@@ -39,14 +39,19 @@ export async function fetchRelations(
   mediaType: 'movie' | 'tv',
   id: number,
   depth = 1,
+  signedIn = false,
 ): Promise<TitleRelations | null> {
   // Returning `undefined` here used to make React Query fail the query with
   // "data is undefined" and burn its whole retry budget, so a single 504 became
   // a minute of spinner and then a page confidently claiming the title stands
   // alone. Throw on failure so `isError` can say so, and use `null` for the
   // legitimate "no relations known" answer the API sends.
+  //
+  // Signed in, the answer leaves out titles this person hid. The CDN looks up
+  // its cache by URL alone, so that answer needs a URL of its own.
+  const viewer = signedIn ? '&viewer=me' : '';
   return fetchJson<TitleRelations | null>(
-    `/api/relations?type=${mediaType}&id=${id}&depth=${depth}`,
+    `/api/relations?type=${mediaType}&id=${id}&depth=${depth}${viewer}`,
   );
 }
 

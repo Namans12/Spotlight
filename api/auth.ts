@@ -1,65 +1,77 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import { createSessionCookie, clearSessionCookie, getSessionUserId, verifyGoogleIdToken } from "../lib/auth.js";
+import {
+  createSessionCookie,
+  clearSessionCookie,
+  getSessionUserId,
+  hasSessionCookie,
+  requireUserId,
+  verifyGoogleIdToken,
+} from "../lib/auth.js";
 import { getDb } from "../lib/db.js";
+import { readJsonObject, RequestError } from "../lib/http.js";
 import {
   upsertUserFromGoogle,
   upsertGuestUser,
   getUserById,
   guestSessionsEnabled,
+  isGuestUser,
   setNotifyWatchlistDrops,
 } from "../lib/usersDb.js";
 
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let data = "";
-    req.on("data", (chunk) => (data += chunk));
-    req.on("end", () => resolve(data));
-    req.on("error", reject);
-  });
+/** The body, or null once an error response has been sent. */
+async function readBodyOrReject(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | null> {
+  try {
+    return await readJsonObject(req);
+  } catch (err) {
+    const known = err instanceof RequestError;
+    res.statusCode = known ? err.status : 400;
+    res.end(JSON.stringify({ error: known ? err.message : "could not read the request" }));
+    return null;
+  }
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "private, no-store");
 
   if (req.method === "GET") {
-    const userId = getSessionUserId(req);
-    if (userId === null) {
+    try {
+      const userId = await getSessionUserId(req);
+      // The cookie only proves an id; the row it names may have been deleted
+      // (or never existed, if the signing secret rotated). Treat that as
+      // logged-out rather than erroring the whole app.
+      const user = userId === null ? null : await getUserById(getDb(), userId);
+      // Expired, tampered with, or a guest session on a deployment that no
+      // longer offers one: drop it so the browser stops sending it.
+      if (userId === null && hasSessionCookie(req)) res.setHeader("Set-Cookie", clearSessionCookie());
       res.statusCode = 200;
-      res.end(JSON.stringify({ authenticated: false, user: null }));
-      return;
+      res.end(JSON.stringify({ authenticated: user !== null, user }));
+    } catch (err) {
+      console.error("[auth] session check failed", err);
+      res.statusCode = 500;
+      res.end(JSON.stringify({ error: "could not check your session" }));
     }
-    // The cookie only proves an id; the row it names may have been deleted
-    // (or never existed, if the signing secret rotated). Treat that as
-    // logged-out rather than erroring the whole app.
-    const user = await getUserById(getDb(), userId);
-    if (user?.email === 'guest@spotlight.demo' && !guestSessionsEnabled()) {
-      res.setHeader('Set-Cookie', clearSessionCookie());
-      res.statusCode = 200;
-      res.end(JSON.stringify({ authenticated: false, user: null }));
-      return;
-    }
-    res.statusCode = 200;
-    res.end(JSON.stringify({ authenticated: user !== null, user }));
     return;
   }
 
   if (req.method === "POST") {
+    // JSON only. A cross-site form can post text/plain without a CORS check,
+    // which would let another site sign a visitor in to an account of its own.
+    if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+      res.statusCode = 415;
+      res.end(JSON.stringify({ error: "content type must be application/json" }));
+      return;
+    }
+
     // Parsed outside the main try so a malformed body is a 400 and everything
     // below — which includes two database writes — can be a 500. Collapsing
     // the two (as this used to) reported a Postgres outage as a client error
     // AND echoed the driver's message to the browser from a public,
     // unauthenticated endpoint.
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse((await readBody(req)) || "{}");
-    } catch {
-      res.statusCode = 400;
-      res.end(JSON.stringify({ error: "body must be JSON" }));
-      return;
-    }
+    const parsed = await readBodyOrReject(req, res);
+    if (!parsed) return;
 
     try {
-
       // Guest sign-in: no Google identity involved, just the same session
       // cookie pointing at one fixed demo account — lets a WebMCP tool call
       // establish a session on its own, with nothing for a judge to click
@@ -79,7 +91,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         }
         const user = await upsertGuestUser(getDb());
         res.statusCode = 200;
-        res.setHeader("Set-Cookie", createSessionCookie(user.id));
+        res.setHeader("Set-Cookie", createSessionCookie(user.id, true));
         res.end(JSON.stringify({ ok: true, user }));
         return;
       }
@@ -122,21 +134,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   // and this one is already at the cap — see api/ratings.ts for the same
   // reasoning applied to a two-mode read.
   if (req.method === "PATCH") {
-    const userId = getSessionUserId(req);
-    if (userId === null) {
-      res.statusCode = 401;
-      res.end(JSON.stringify({ error: "unauthorized" }));
-      return;
-    }
+    const userId = await requireUserId(req, res);
+    if (userId === null) return;
 
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse((await readBody(req)) || "{}");
-    } catch {
-      res.statusCode = 400;
-      res.end(JSON.stringify({ error: "body must be JSON" }));
-      return;
-    }
+    const parsed = await readBodyOrReject(req, res);
+    if (!parsed) return;
 
     // Strictly boolean. Accepting anything truthy would let a stray "false"
     // string switch email alerts *on* for a real address.
@@ -147,6 +149,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
 
     try {
+      // Shared by every visitor who takes it, so its address is nobody's.
+      const current = await getUserById(getDb(), userId);
+      if (current && isGuestUser(current)) {
+        res.statusCode = 403;
+        res.end(JSON.stringify({ error: "the shared demo account cannot receive email" }));
+        return;
+      }
       const user = await setNotifyWatchlistDrops(getDb(), userId, parsed.notifyWatchlistDrops);
       if (!user) {
         res.statusCode = 404;

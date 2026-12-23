@@ -87,6 +87,17 @@ export async function setNotifyWatchlistDrops(
 // visit. Reuses the Google upsert path since a guest is just a user row with
 // no real Google identity behind it.
 const GUEST_GOOGLE_ID = "webmcp-guest-demo";
+const GUEST_EMAIL = "guest@spotlight.demo";
+
+export function isGuestUser(user: Pick<UserDTO, "email">): boolean {
+  return user.email === GUEST_EMAIL;
+}
+
+/** The shared demo account's id, or null if this database never had one. */
+export async function findGuestUserId(sql: Db): Promise<number | null> {
+  const [row] = await sql`SELECT id FROM users WHERE google_id = ${GUEST_GOOGLE_ID}`;
+  return row ? Number(row.id) : null;
+}
 
 /** Whether this deployment hands out the shared demo session.
  *
@@ -106,7 +117,7 @@ export function guestSessionsEnabled(): boolean {
 export async function upsertGuestUser(sql: Db): Promise<UserDTO> {
   return upsertUserFromGoogle(sql, {
     googleId: GUEST_GOOGLE_ID,
-    email: "guest@spotlight.demo",
+    email: GUEST_EMAIL,
     name: "Guest",
     picture: null,
   });
