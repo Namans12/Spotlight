@@ -31,7 +31,7 @@ const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
 export function cleanText(v: unknown, max: number): string {
   const s = String(v ?? "")
     .replace(/\s+/g, " ")
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
+    .replace(/\p{Cc}/gu, "")
     .replace(INVISIBLE, "")
     .replace(/[<>]/g, "")
     .replace(/ {2,}/g, " ")

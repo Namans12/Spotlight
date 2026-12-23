@@ -29,7 +29,7 @@ describe("the harness transport", () => {
 
   it("restarts the harness once when it died, and retries the call on the new connection", async () => {
     const first = fakeSession({
-      async callTool() { (this as any).alive = false; throw new Error("MCP error -32000: Connection closed"); },
+      async callTool() { (this as { alive: boolean }).alive = false; throw new Error("MCP error -32000: Connection closed"); },
     });
     const second = fakeSession();
     const sessions = [first, second];
@@ -42,7 +42,7 @@ describe("the harness transport", () => {
 
   it("gives up after one restart when the second connection dies too", async () => {
     const dying = () => fakeSession({
-      async callTool() { (this as any).alive = false; throw new Error("Connection closed"); },
+      async callTool() { (this as { alive: boolean }).alive = false; throw new Error("Connection closed"); },
     });
     let connects = 0;
     const t = createHarnessTransport({ connect: async () => { connects++; return dying(); } });

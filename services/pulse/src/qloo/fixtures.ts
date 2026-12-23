@@ -28,8 +28,8 @@ const BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz";
 /** Standard geohash, so a later map or neighbourhood step that decodes the
  *  string gets a valid one. */
 function geohash(lat: number, lon: number, length = 6): string {
-  let latR: [number, number] = [-90, 90];
-  let lonR: [number, number] = [-180, 180];
+  const latR: [number, number] = [-90, 90];
+  const lonR: [number, number] = [-180, 180];
   let out = "";
   let bits = 0;
   let ch = 0;

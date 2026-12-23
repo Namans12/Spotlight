@@ -15,7 +15,7 @@ async function collect(gen: AsyncGenerator<BriefEvent>): Promise<BriefEvent[]> {
   return out;
 }
 const names = (events: BriefEvent[]) => events.map((e) => (e.type === "section" ? e.key : e.type));
-function sectionOf(events: BriefEvent[], k: BriefSectionKey): EvidenceSection<any> {
+function sectionOf(events: BriefEvent[], k: BriefSectionKey): EvidenceSection<unknown> {
   const e = events.find((x) => x.type === "section" && x.key === k);
   if (!e || e.type !== "section") throw new Error(`no section ${k}`);
   return e.section;
@@ -98,7 +98,7 @@ describe("streamBrief", () => {
   });
 
   it("replaces the note of an error section returned by the Qloo client, and reports the original", async () => {
-    const leaky = (note: string): EvidenceSection<any> => ({ status: "error", data: null, provenance: [{ source: "qloo", call: "artists", params: { entity_id: "e" }, limits: "l" }], note });
+    const leaky = (note: string): EvidenceSection<unknown> => ({ status: "error", data: null, provenance: [{ source: "qloo", call: "artists", params: { entity_id: "e" }, limits: "l" }], note });
     const deps = fixtureDeps({ artists: async () => leaky("Qloo call failed: secret-ish upstream text"), brands: async () => leaky("x"), heatmap: async () => leaky("Qloo call failed: Rate limit exceeded (429)") });
     const events = await collect(streamBrief(deps, { city: delhi, businessType: "cafe", key: key(1) }));
     const a = sectionOf(events, "artists");
@@ -151,7 +151,7 @@ describe("streamBrief", () => {
   });
 
   it("emits each section as it completes, so a slow one does not hold up the rest", async () => {
-    const slow = deferred<EvidenceSection<any>>();
+    const slow = deferred<EvidenceSection<unknown>>();
     const draft = vi.fn(async () => ({ status: "empty", data: null, provenance: [] }) as EvidenceSection<unknown>);
     const deps = fixtureDeps({ heatmap: () => slow.promise, draftCampaign: draft });
     const gen = streamBrief(deps, { city: delhi, businessType: "cafe", key: key(1) });
@@ -234,7 +234,7 @@ describe("streamBrief", () => {
     row.payload={status:'ok',data:[{tagId:'urn:tag:genre:place:hotel',name:'Hotel',affinity:1},{tagId:'urn:tag:specialty_dish:place:coffee',name:'Coffee',affinity:0.8}],provenance:[]};
     const before={...deps.qlooCalls};
     const events=await collect(streamBrief(deps,{city:delhi,businessType:'cafe',key:key(1)}));
-    expect(sectionOf(events,'themes').data.map((t:{name:string})=>t.name)).toEqual(['Coffee']);
+    expect((sectionOf(events,'themes').data as {name:string}[]).map(t=>t.name)).toEqual(['Coffee']);
     expect(deps.qlooCalls).toEqual(before);
   });
 
@@ -273,7 +273,7 @@ describe("streamBrief", () => {
     });
 
     it("passes an empty heatmap through untouched", async () => {
-      const empty: EvidenceSection<any> = { status: "empty", data: null, provenance: [], note: "none" };
+      const empty: EvidenceSection<unknown> = { status: "empty", data: null, provenance: [], note: "none" };
       const events = await collect(streamBrief(fixtureDeps({ heatmap: async () => empty }), { city: delhi, businessType: "cafe", key: key(1) }));
       expect(sectionOf(events, "where")).toEqual(empty);
     });
@@ -358,7 +358,7 @@ describe("streamBrief", () => {
         { kind: "filmed", placeName: "Delhi", landmark: "India Gate", source: "both" },
         { kind: "set", placeName: "Delhi", landmark: null, source: "wikipedia" },
       ]);
-      const seen = s.provenance.map((p: any) => `${p.source}:${p.params.kind}`).sort();
+      const seen = s.provenance.map((p) => `${p.source}:${p.params.kind}`).sort();
       expect(seen).toEqual(["wikidata:filmed", "wikipedia:filmed", "wikipedia:set"]);
       for (const p of s.provenance) {
         expect(p).toMatchObject({ call: "title_locations", params: { city: "delhi" } });
@@ -386,20 +386,20 @@ describe("streamBrief", () => {
   });
 
   it("passes an empty trend through untouched", async () => {
-    const empty: EvidenceSection<any> = { status: "empty", data: null, provenance: [{ source: "qloo", call: "trends", params: {}, limits: "" }], note: "no trend" };
+    const empty: EvidenceSection<unknown> = { status: "empty", data: null, provenance: [{ source: "qloo", call: "trends", params: {}, limits: "" }], note: "no trend" };
     const events = await collect(streamBrief(fixtureDeps({ trends: async () => empty }), { city: delhi, businessType: "cafe", key: key(1) }));
     expect(sectionOf(events, "trend")).toEqual(empty);
   });
 });
 
 // A real-looking heatmap section for the deferred test.
-async function createHeat(): Promise<EvidenceSection<any>> {
+async function createHeat(): Promise<EvidenceSection<unknown>> {
   return fixtureDeps().qloo.heatmap("e", delhi);
 }
 
 describe("filterVenues", () => {
   it("drops hotels and banquet halls from cafe venues", () => {
-    expect(filterVenues([{ name: "Grand Banquet", tags: [] } as any, { name: "Blue Tokai", tags: ["Coffee"] } as any], BUSINESS_TYPES.cafe.venueBlocklist).map((v) => v.name)).toEqual(["Blue Tokai"]);
+    expect(filterVenues([{ name: "Grand Banquet", tags: [] } as unknown as Venue, { name: "Blue Tokai", tags: ["Coffee"] } as unknown as Venue], BUSINESS_TYPES.cafe.venueBlocklist).map((v) => v.name)).toEqual(["Blue Tokai"]);
   });
 
   it("matches case-insensitively against the name and against any tag", () => {
@@ -412,7 +412,7 @@ describe("filterVenues", () => {
   });
 
   it("keeps everything with an empty blocklist", () => {
-    expect(filterVenues([{ name: "Hotel X", tags: [] } as any], [])).toHaveLength(1);
+    expect(filterVenues([{ name: "Hotel X", tags: [] } as unknown as Venue], [])).toHaveLength(1);
   });
 });
 

@@ -705,8 +705,7 @@ npm run test:pulse
 Service database integration tests need a **separate clean database**, with
 migrations applied, in `PULSE_TEST_DATABASE_URL`; do not point tests at a populated
 live demo. Missing integration configuration skips those cases rather than proving
-them. Lint has a pre-existing baseline; new warnings/errors must be separated from
-that baseline rather than describing the entire branch as lint-clean. Fixture mode
+them. `npm run lint` is clean; keep it that way. Fixture mode
 is development-only and invented data is not evidence of live
 Qloo coverage. See [validation status](docs/submission/validation.md) for checks
 actually performed on the final change.

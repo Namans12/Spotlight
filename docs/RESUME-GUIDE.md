@@ -96,7 +96,7 @@ npm run typecheck && npx vitest run                                             
 npm --prefix services/pulse test                                                      # service: 952 passing, 24 skipped
 PULSE_TEST_DATABASE_URL=postgres://postgres@127.0.0.1:54329/pulse_itest npm --prefix services/pulse test   # with Postgres
 .venv/bin/python -m pytest -q                                                         # Python: 241 passing
-npm run lint                                                                          # 65 errors, 4 warnings: the baseline, add none
+npm run lint                                                                          # clean
 ```
 
 ## 7. What is still open (details in `docs/submission/evaluation-results.md` and the 26 October checkpoint)

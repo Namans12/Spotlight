@@ -508,7 +508,7 @@ describe("buildBundle", () => {
     const nasty = `Evil\u0000\u0007 Name\n\n  with\ttabs <b>bold</b> ${"x".repeat(400)}`;
     const f = buildBundle({ venues: ok<Venue[]>([{ ...venue(1), name: nasty }]) }, "Delhi", "Dune");
     expect(f[0].fact.length).toBeLessThanOrEqual(160);
-    expect(f[0].fact).not.toMatch(/[\u0000-\u001f\u007f]/);
+    expect(f[0].fact).not.toMatch(/\p{Cc}/u);
     expect(f[0].fact).not.toMatch(/[<>]/);
     expect(f[0].fact).not.toMatch(/\s{2,}/);
     expect(f[0].fact).toContain("Evil Name with tabs bbold/b");

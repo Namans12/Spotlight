@@ -61,8 +61,7 @@ describe("GET /board", () => {
   });
 
   it("answers 429 with Retry-After once a client is over its limit, validation first", async () => {
-    let t = 0;
-    const rateLimiter = createRateLimiter({ max: 30, windowMs: 60_000, now: () => t });
+    const rateLimiter = createRateLimiter({ max: 30, windowMs: 60_000, now: () => 0 });
     const { get } = await start({ rateLimiter });
     for (let i = 0; i < 30; i++) expect((await get("city=delhi&type=cafe", { "x-forwarded-for": "9.9.9.9" })).status).toBe(200);
     const limited = await get("city=delhi&type=cafe", { "x-forwarded-for": "9.9.9.9" });
