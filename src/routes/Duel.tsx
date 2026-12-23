@@ -129,7 +129,10 @@ export default function Duel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, rawPool, run, mediaFilter]);
 
-  const loading = !ready || rawPool === null;
+  // Not `!ready` as well: once dealt, the hand stands. Adding the result makes
+  // it the newest save, which starts a fresh recommendations request, and
+  // waiting on that would take the result off the screen.
+  const loading = rawPool === null;
 
   // Genres and runtime for the whole pool in one request — the same batch the
   // grids already use, which carries both for free (lib/tmdbProxy.ts). These

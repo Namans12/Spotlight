@@ -9,6 +9,7 @@ import { nextPair, recordPick, type DuelPick, type Weights } from '@/lib/duel';
 import { MOODS, rankTonight, type Mood, type TonightFilters } from '@/lib/tonight';
 import { feedbackWeights, recordTonightFeedback, type TonightFeedbackKind, type TonightFeedbackMap } from '@/lib/tonightFeedback';
 import type { DuelCandidate } from '@/lib/duel';
+import type { WatchlistItem } from '@/types/movie';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { useAuth } from '@/hooks/useAuth';
 import { useDocumentMeta, siteUrl } from '@/hooks/useDocumentMeta';
@@ -24,7 +25,7 @@ const CONTROL = 'mt-1.5 h-10 w-full rounded-lg border border-border bg-secondary
 export default function Tonight() {
   useDocumentMeta(staticRouteMeta('/tonight', siteUrl()));
   const wl = useWatchlistContext();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: checkingSession } = useAuth();
   const [filters, setFilters] = useState<TonightFilters>(DEFAULTS);
   const [weights, setWeights] = useState<Weights>({});
   const [picked, setPicked] = useState<string | null>(null);
@@ -37,7 +38,11 @@ export default function Tonight() {
   const trending = useQuery({ queryKey: ['tmdb', 'trending'], queryFn: getTrending, staleTime: 60 * 60_000, retry: false });
   const films = useQuery({ queryKey: ['tmdb', 'popular-movies'], queryFn: getPopularMovies, staleTime: 60 * 60_000, retry: false });
   const shows = useQuery({ queryKey: ['tmdb', 'popular-tv'], queryFn: getPopularTV, staleTime: 60 * 60_000, retry: false });
-  const seed = [...wl.watchlist, ...wl.watchLater].sort((a, b) => b.addedAt - a.addedAt)[0];
+  // What was saved when the page opened, held for the visit. Read live, saving
+  // one of the options would make it the new seed and reload all the others.
+  const [savedAtStart, setSavedAtStart] = useState<WatchlistItem[] | null>(null);
+  if (savedAtStart === null && !checkingSession && !wl.isLoading) setSavedAtStart([...wl.watchlist, ...wl.watchLater]);
+  const seed = savedAtStart ? [...savedAtStart].sort((a, b) => b.addedAt - a.addedAt)[0] : undefined;
   const recommended = useQuery({ queryKey: ['tmdb', 'you-may-also-like', seed?.mediaType, seed?.id],
     queryFn: () => getYouMayAlsoLike(seed.mediaType, seed.id), enabled: Boolean(seed), staleTime: 60 * 60_000, retry: false });
   const discovery = useQuery({ queryKey: ['tonight-discover', filters.mediaType, filters.language, filters.mood],
@@ -51,16 +56,16 @@ export default function Tonight() {
       if (results.every(result => result.status === 'rejected')) throw new Error('Discovery unavailable');
       return results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
     }, staleTime: 60 * 60_000, retry: false });
-  const sourcesReady = !discovery.isLoading && !trending.isLoading && !films.isLoading && !shows.isLoading && (!seed || !recommended.isLoading);
+  const sourcesReady = savedAtStart !== null && !discovery.isLoading && !trending.isLoading && !films.isLoading && !shows.isLoading && (!seed || !recommended.isLoading);
   const pool = useMemo(() => !sourcesReady ? [] : buildPool([
     { name: 'discovery', items: discovery.data ?? [] },
-    { name: 'saved', items: [...wl.watchlist, ...wl.watchLater] },
+    { name: 'saved', items: savedAtStart ?? [] },
     { name: 'recommended', items: recommended.data ?? [] },
     { name: 'trending', items: trending.data ?? [] },
     { name: 'films', items: films.data ?? [] },
     { name: 'shows', items: shows.data ?? [] },
   ], { watchedKeys: wl.watchedKeys, limit: 80, random: () => 0.5 }),
-  [sourcesReady, discovery.data, wl.watchlist, wl.watchLater, wl.watchedKeys, recommended.data, trending.data, films.data, shows.data]);
+  [sourcesReady, discovery.data, savedAtStart, wl.watchedKeys, recommended.data, trending.data, films.data, shows.data]);
   const cacheKey = pool.map(item => providerKey(item.mediaType, item.id)).sort().join(',');
   const details = useQuery({ queryKey: ['providers', cacheKey], queryFn: () => fetchProvidersBatch(pool),
     enabled: pool.length > 0, staleTime: providerStaleTime, retry: false });
@@ -132,7 +137,7 @@ export default function Tonight() {
     {!details.isError && details.data?.hadFailures && <div role="status" className="text-sm text-muted-foreground">Some availability and runtime checks failed, so filters may hide options. Available results are still shown. <button type="button" className="underline" onClick={() => void details.refetch()}>Try those checks again</button></div>}
     {showResults && <section aria-labelledby="tonight-results" className="space-y-3"><h2 id="tonight-results" className="font-display text-xl font-semibold">Your options</h2>
       {Object.keys(feedback).length > 0 && <p className="text-xs text-muted-foreground" role="status">Feedback is used only in this session. <button type="button" className="underline" onClick={() => { setFeedback({}); setOffset(0); }}>Clear feedback</button></p>}
-      {visible.length === 0 ? <p className="rounded-xl bg-card p-4 text-sm text-muted-foreground">No matches with the information available. Try fewer filters, allow rentals, or try <Link className="underline" to="/duel">the full Duel</Link>.</p> : <div className="grid gap-3 sm:grid-cols-3">{visible.map(({ candidate, reasons, offers }) => {
+      {busy ? <p role="status" className="rounded-xl bg-card p-4 text-sm text-muted-foreground">Finding options…</p> : visible.length === 0 ? <p className="rounded-xl bg-card p-4 text-sm text-muted-foreground">No matches with the information available. Try fewer filters, allow rentals, or try <Link className="underline" to="/duel">the full Duel</Link>.</p> : <div className="grid gap-3 sm:grid-cols-3">{visible.map(({ candidate, reasons, offers }) => {
         const poster = tmdbPoster(candidate.posterPath ? `https://image.tmdb.org/t/p/w342${candidate.posterPath}` : null, 96);
         return <article key={providerKey(candidate.mediaType, candidate.id)} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
           <div className="flex gap-3">{poster && <img src={poster.src} alt="" className="w-16 rounded-lg object-cover self-start" />}<div><h3 className="font-semibold">{candidate.title}</h3><p className="text-xs text-muted-foreground">{candidate.mediaType === 'tv' ? 'Series' : 'Film'}</p></div></div>
