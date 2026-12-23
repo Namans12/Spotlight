@@ -1,4 +1,5 @@
-import type { QueryClient } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { fetchJson } from './http';
 
 export interface SessionUser {
   id: number;
@@ -30,12 +31,30 @@ const ACCOUNT_KEYS = [['watchlist'], ['relations'], ['suggestions']];
  * and for good if it fails to. Run it before the session changes, so nothing
  * re-reads the old entries in between.
  */
-export async function dropOtherAccountData(queryClient: QueryClient, next: SessionUser | null): Promise<void> {
+async function dropOtherAccountData(queryClient: QueryClient, next: SessionUser | null): Promise<void> {
   const previous = queryClient.getQueryData<SessionResponse>(SESSION_KEY);
   if (!previous || (previous.user?.id ?? null) === (next?.id ?? null)) return;
   // Cancelled first: a read already in flight would write the old list back.
   await Promise.all(ACCOUNT_KEYS.map((queryKey) => queryClient.cancelQueries({ queryKey })));
   for (const queryKey of ACCOUNT_KEYS) queryClient.removeQueries({ queryKey });
+}
+
+/** Who is signed in, for the UI and for anything that has to know before
+ *  acting (see src/webmcp/registerTools.ts). */
+export function sessionQueryOptions(queryClient: QueryClient) {
+  return queryOptions({
+    queryKey: SESSION_KEY,
+    // Throws when the check itself fails. Answering "signed out" instead sent
+    // people to the login page over a momentary server error.
+    queryFn: async ({ signal }) => {
+      const session = await fetchJson<SessionResponse>('/api/auth');
+      // The cookie is shared between tabs, so the account can change under us.
+      // Not when cancelled: a sign-in has overtaken this answer.
+      if (!signal.aborted) await dropOtherAccountData(queryClient, session.user);
+      return session;
+    },
+    staleTime: 60_000,
+  });
 }
 
 export async function setSessionUser(queryClient: QueryClient, user: SessionUser | null): Promise<void> {

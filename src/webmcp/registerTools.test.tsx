@@ -239,6 +239,17 @@ describe('plan_watch_order', () => {
     expect(result.added).not.toContain('John Wick');
   });
 
+  it('leaves a title that is already in a custom list where it is', async () => {
+    johnWickChain();
+    vi.mocked(watchlistApi.fetchWatchlistState).mockResolvedValue(
+      state({ customListItems: { 4: [item(245891, 'John Wick')] } }),
+    );
+
+    const result = await call(tools, 'plan_watch_order', { title: 'John Wick' });
+    expect(result.alreadyOnList).toEqual(['John Wick']);
+    expect(result.added).not.toContain('John Wick');
+  });
+
   it('does not reorder when it added nothing', async () => {
     johnWickChain();
     vi.mocked(watchlistApi.fetchWatchlistState).mockResolvedValue(
@@ -278,6 +289,61 @@ describe('plan_watch_order', () => {
     const result = await call(tools, 'plan_watch_order', { title: 'John Wick' });
     expect(result.ok).toBe(true);
     expect(result.added).toHaveLength(4);
+  });
+});
+
+describe('add_to_watchlist', () => {
+  const DUNE = movie(438631, 'Dune', '2021-09-15');
+  beforeEach(() => { vi.mocked(searchMovies).mockResolvedValue([DUNE]); });
+
+  it('adds a new title', async () => {
+    const result = await call(tools, 'add_to_watchlist', { title: 'Dune' });
+    expect(result).toMatchObject({ ok: true, added: 'Dune' });
+    expect(vi.mocked(watchlistApi.addWatchlistItem).mock.calls[0][0]).toMatchObject({ tmdbId: 438631, bucket: 'watchlist' });
+  });
+
+  // Saving moves a title out of wherever it was, so this would un-watch it.
+  it('does not undo "watched"', async () => {
+    vi.mocked(watchlistApi.fetchWatchlistState).mockResolvedValue(state({ watched: [item(438631, 'Dune')] }));
+    const result = await call(tools, 'add_to_watchlist', { title: 'Dune' });
+    expect(result).toMatchObject({ ok: false, alreadyWatched: true });
+    expect(result.message).toMatch(/already marked as watched/);
+    expect(watchlistApi.addWatchlistItem).not.toHaveBeenCalled();
+  });
+
+  it('leaves a title that is already there in its place', async () => {
+    vi.mocked(watchlistApi.fetchWatchlistState).mockResolvedValue(state({ watchlist: [item(438631, 'Dune')] }));
+    const result = await call(tools, 'add_to_watchlist', { title: 'Dune' });
+    expect(result).toMatchObject({ ok: true, alreadyOnList: true });
+    expect(watchlistApi.addWatchlistItem).not.toHaveBeenCalled();
+
+    // Watch Later is somewhere else, and moving there is what was asked.
+    await call(tools, 'add_to_watchlist', { title: 'Dune', bucket: 'watchLater' });
+    expect(watchlistApi.addWatchlistItem).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('before the session is known', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('checks it, rather than starting a guest session over a real one', async () => {
+    queryClient.removeQueries({ queryKey: ['auth', 'session'] });
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({ authenticated: true, user: { id: 3 } })));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.mocked(searchMovies).mockResolvedValue([movie(438631, 'Dune', '2021-09-15')]);
+
+    const result = await call(tools, 'add_to_watchlist', { title: 'Dune' });
+    expect(result.ok).toBe(true);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET']);
+  });
+
+  it('says so when it cannot be checked', async () => {
+    queryClient.removeQueries({ queryKey: ['auth', 'session'] });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })));
+    const result = await call(tools, 'add_to_watchlist', { title: 'Dune' });
+    expect(result).toMatchObject({ ok: false, message: 'Could not check whether you are signed in. Try again in a moment.' });
+    expect(watchlistApi.addWatchlistItem).not.toHaveBeenCalled();
   });
 });
 
@@ -370,5 +436,13 @@ describe('dynamic tool registration', () => {
       customListItems: {},
     });
     expect(tools.has('reorder_watchlist')).toBe(true);
+  });
+
+  it('withdraws both when the list is cleared at sign-out', () => {
+    queryClient.setQueryData(['watchlist'], { watchlist: [{}, {}], watched: [], watchLater: [], customLists: [], customListItems: {} });
+    expect(tools.has('mark_watched')).toBe(true);
+    queryClient.removeQueries({ queryKey: ['watchlist'] });
+    expect(tools.has('mark_watched')).toBe(false);
+    expect(tools.has('reorder_watchlist')).toBe(false);
   });
 });

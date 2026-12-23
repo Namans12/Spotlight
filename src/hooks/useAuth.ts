@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { errorFromResponse, fetchJson, fetchWithTimeout } from '@/lib/http';
-import { SESSION_KEY, dropOtherAccountData, setSessionUser, type SessionResponse, type SessionUser } from '@/lib/session';
+import { errorFromResponse, fetchWithTimeout } from '@/lib/http';
+import { SESSION_KEY, sessionQueryOptions, setSessionUser, type SessionResponse, type SessionUser } from '@/lib/session';
 
 export type { SessionUser };
 
@@ -19,19 +19,7 @@ async function sendAuth<T>(method: string, body: unknown, fallback: string): Pro
 export function useAuth() {
   const queryClient = useQueryClient();
 
-  const sessionQuery = useQuery({
-    queryKey: SESSION_KEY,
-    // Throws when the check itself fails. Answering "signed out" instead sent
-    // people to the login page over a momentary server error.
-    queryFn: async ({ signal }) => {
-      const session = await fetchJson<SessionResponse>('/api/auth');
-      // The cookie is shared between tabs, so the account can change under us.
-      // Not when cancelled: a sign-in has overtaken this answer.
-      if (!signal.aborted) await dropOtherAccountData(queryClient, session.user);
-      return session;
-    },
-    staleTime: 60_000,
-  });
+  const sessionQuery = useQuery(sessionQueryOptions(queryClient));
 
   /** Turns watchlist-drop email on or off for the signed-in account.
    * Optimistic: a switch that waits for a round trip before moving reads as
