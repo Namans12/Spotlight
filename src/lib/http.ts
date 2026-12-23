@@ -99,7 +99,7 @@ export async function fetchBatch<T>(keys: string[], urlFor: (ids: string) => str
  *
  * A 4xx is a verdict, not a hiccup — retrying a 404 or a 429 three times just
  * triples the wait before the user sees the truth, and in the 429 case actively
- * makes the rate limit worse (lib/rateLimit.ts allows 30 req/min per IP).
+ * makes the rate limit worse (see lib/rateLimit.ts).
  */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
   if (error instanceof HttpError && error.status >= 400 && error.status < 500) {

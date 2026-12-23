@@ -347,6 +347,25 @@ describe('before the session is known', () => {
   });
 });
 
+describe('titles this person hid', () => {
+  const NOTHING = { origin: null, mustWatch: { before: [], after: [] }, canWatch: [], depth: 12, hasMore: false };
+
+  it.each([['get_watch_order'], ['plan_watch_order']])('%s asks as the signed-in person', async (tool) => {
+    vi.mocked(searchMovies).mockResolvedValue([movie(438631, 'Dune', '2021-09-15')]);
+    vi.mocked(fetchRelations).mockResolvedValue(NOTHING);
+    await call(tools, tool, { title: 'Dune' });
+    expect(fetchRelations).toHaveBeenCalledWith('movie', 438631, expect.any(Number), true);
+  });
+
+  it('get_watch_order works signed out, with the shared answer', async () => {
+    queryClient.setQueryData(['auth', 'session'], { authenticated: false, user: null });
+    vi.mocked(searchMovies).mockResolvedValue([movie(438631, 'Dune', '2021-09-15')]);
+    vi.mocked(fetchRelations).mockResolvedValue(NOTHING);
+    await call(tools, 'get_watch_order', { title: 'Dune' });
+    expect(fetchRelations).toHaveBeenCalledWith('movie', 438631, expect.any(Number), false);
+  });
+});
+
 describe('mark_watched title matching', () => {
   beforeEach(() => {
     // The tool only registers once the list has something in it.

@@ -25,6 +25,12 @@ import { DEMO_GUEST_ENABLED } from './demoGuest';
 
 const WATCHLIST_KEY = ['watchlist'];
 
+/** For reads that work either way but leave out what this person hid. */
+async function isSignedIn(queryClient: QueryClient): Promise<boolean> {
+  const session = await queryClient.fetchQuery(sessionQueryOptions(queryClient)).catch(() => null);
+  return session?.authenticated ?? false;
+}
+
 async function ensureAuthenticated(queryClient: QueryClient): Promise<void> {
   if (queryClient.getQueryData<SessionResponse>(SESSION_KEY)?.authenticated) return;
 
@@ -308,7 +314,7 @@ export async function registerSpotlightTools(queryClient: QueryClient, signal: A
         const movie = await resolveTitle(requireString(title, 'title'), mediaType as 'movie' | 'tv' | undefined);
         if (!movie) return { ok: false, message: `Couldn't find "${title}" in the catalog.` };
 
-        const relations = await fetchRelations(movie.mediaType, movie.id, MAX_DEPTH);
+        const relations = await fetchRelations(movie.mediaType, movie.id, MAX_DEPTH, await isSignedIn(queryClient));
         const before = relations?.mustWatch.before ?? [];
         const after = relations?.mustWatch.after ?? [];
 
@@ -360,7 +366,7 @@ export async function registerSpotlightTools(queryClient: QueryClient, signal: A
         const movie = await resolveTitle(requireString(title, 'title'), mediaType as 'movie' | 'tv' | undefined);
         if (!movie) return { ok: false, message: `Couldn't find "${title}" in the catalog.` };
 
-        const relations = await fetchRelations(movie.mediaType, movie.id, MAX_DEPTH);
+        const relations = await fetchRelations(movie.mediaType, movie.id, MAX_DEPTH, true);
         const before = relations?.mustWatch.before ?? [];
         const after = relations?.mustWatch.after ?? [];
         const chain: Movie[] = await enrichChain([...before.map(relatedToMovie), movie, ...after.map(relatedToMovie)]);
