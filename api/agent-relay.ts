@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import { isRateLimited } from "../lib/rateLimit.js";
+import { readJsonObject, RequestError } from "../lib/http.js";
+import { isRateLimited, retryAfterSeconds } from "../lib/rateLimit.js";
 import { RelayTargetError, resolveAzureUrl, resolveOpenAiUrl } from "../lib/relayTargets.js";
 
 // Stateless CORS relay to an OpenAI-compatible Chat Completions API, so the
@@ -38,25 +39,9 @@ const MAX_BODY_BYTES = 1_000_000;
 // what answers a hung provider.
 const RELAY_TIMEOUT_MS = 13_000;
 
-class BodyTooLarge extends Error {}
-
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new BodyTooLarge("request body too large"));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
-}
+// One relayed call holds a function open for the model's whole latency, so it
+// spends several units: 30 calls a minute.
+const RELAY_COST = 4;
 
 function sendError(res: ServerResponse, status: number, error: string) {
   res.statusCode = status;
@@ -99,16 +84,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   // (an outbound request per call, held open for the model's whole latency),
   // and it needs no session — so the IP bucket is the only thing standing
   // between one caller and using this function as free egress.
-  if (isRateLimited(req)) {
+  if (isRateLimited(req, RELAY_COST)) {
+    res.setHeader("Retry-After", String(retryAfterSeconds(req)));
     return sendError(res, 429, "too many requests");
   }
 
   let payload: RelayPayload;
   try {
-    payload = JSON.parse((await readBody(req)) || "{}");
+    payload = await readJsonObject(req, MAX_BODY_BYTES);
   } catch (err) {
-    if (err instanceof BodyTooLarge) return sendError(res, 413, "request body too large");
-    return sendError(res, 400, "body must be JSON");
+    if (err instanceof RequestError) return sendError(res, err.status, err.message);
+    return sendError(res, 400, "could not read the request");
   }
 
   const { provider = "openai", apiKey, model, messages, tools } = payload;
@@ -145,6 +131,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   let upstream: Response;
+  let text: string;
   try {
     upstream = await fetch(url, {
       method: "POST",
@@ -159,6 +146,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       // handler's JSON error with an opaque platform page.
       signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
     });
+    // Inside the try: the same timeout can cut the body off partway.
+    text = await upstream.text();
   } catch (err) {
     // The detail is the caller's own upstream failing, not ours, so it is
     // still safe to pass along — but it is a fetch-level message ("fetch
@@ -171,7 +160,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return sendError(res, 502, `${provider} redirected the request, which this relay does not follow`);
   }
 
-  const text = await upstream.text();
   res.statusCode = upstream.status;
   res.setHeader("Content-Type", "application/json");
   return res.end(text);
