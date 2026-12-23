@@ -7,7 +7,16 @@ const WINDOW_KINDS: WindowKind[] = ["out_now", "coming_up"];
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://localhost");
-  const region = url.searchParams.get("region") ?? process.env.REGION ?? "IN";
+  const region = (url.searchParams.get("region") ?? process.env.REGION ?? "IN").toUpperCase();
+
+  // Same rule as api/calendar.ts.
+  if (!/^[A-Z]{2}$/.test(region)) {
+    res.statusCode = 400;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(JSON.stringify({ error: "region must be a two-letter country code" }));
+    return;
+  }
 
   try {
     const sql = getDb();

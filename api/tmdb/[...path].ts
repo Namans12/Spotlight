@@ -15,7 +15,8 @@ import {
   type ProviderKey,
 } from "../../lib/tmdbProxy.js";
 import { scoreCandidates } from "../../lib/recommendations.js";
-import { isRateLimited } from "../../lib/rateLimit.js";
+import { isRateLimited, retryAfterSeconds } from "../../lib/rateLimit.js";
+import { parseId, RequestError } from "../../lib/http.js";
 
 // "movie:603,tv:1399" -> keys, same format api/ratings.ts's batch route uses.
 // Malformed entries are dropped rather than rejected: one bad id in a grid
@@ -26,8 +27,8 @@ function parseProviderKeys(raw: string): ProviderKey[] {
   for (const part of raw.split(",")) {
     const [mediaType, idRaw] = part.trim().split(":");
     if (mediaType !== "movie" && mediaType !== "tv") continue;
-    const id = Number(idRaw);
-    if (!Number.isFinite(id) || id <= 0) continue;
+    const id = parseId(idRaw);
+    if (id === null) continue;
     const cacheKey = `${mediaType}:${id}`;
     if (seen.has(cacheKey)) continue;
     seen.add(cacheKey);
@@ -36,20 +37,35 @@ function parseProviderKeys(raw: string): ProviderKey[] {
   return keys;
 }
 
+// An answer missing something TMDB failed to send: worth absorbing a burst with,
+// not worth keeping.
+const PARTIAL_CACHE_CONTROL = "public, s-maxage=30, stale-while-revalidate=60";
+
+/** Rate-limit units for one request, roughly its share of upstream calls. */
+function requestCost(route: string, params: URLSearchParams): number {
+  if (route === "you-may-also-like") return 4;
+  if (route === "providers-batch") {
+    return Math.min(4, Math.ceil((params.get("ids") ?? "").split(",").length / 25));
+  }
+  return 1;
+}
+
 // Single catch-all for every /api/tmdb/* route (Vercel Hobby caps a deployment
 // at 12 serverless functions, so search/trending/popular-movies/popular-tv/
 // detail all share this one function instead of five separate files).
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  if (isRateLimited(req)) {
-    res.statusCode = 429;
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: "Too many requests" }));
-    return;
-  }
-
   const url = new URL(req.url ?? "/", "http://localhost");
   const segments = url.pathname.split("/").filter(Boolean); // ["api", "tmdb", ...]
   const route = segments[segments.length - 1];
+
+  if (isRateLimited(req, requestCost(route, url.searchParams))) {
+    res.statusCode = 429;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Retry-After", String(retryAfterSeconds(req)));
+    res.end(JSON.stringify({ error: "Too many requests" }));
+    return;
+  }
 
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -73,8 +89,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         break;
       case "you-may-also-like": {
         const type = url.searchParams.get("type");
-        const id = Number(url.searchParams.get("id"));
-        if ((type !== "movie" && type !== "tv") || !Number.isFinite(id)) {
+        const id = parseId(url.searchParams.get("id"));
+        if ((type !== "movie" && type !== "tv") || id === null) {
           res.statusCode = 400;
           res.end(JSON.stringify({ error: "type (movie|tv) and id are required" }));
           return;
@@ -82,7 +98,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         // Composed server-side rather than in the browser: this is up to eight
         // TMDB calls, and doing it here means one client request, one edge
         // cache entry, and the TMDB key never leaving the server.
-        const { buckets, profile } = await tmdbRecommendationBuckets(type, id);
+        const { buckets, profile, hadFailures } = await tmdbRecommendationBuckets(type, id);
         body = scoreCandidates(buckets, {
           originId: id,
           originMediaType: type,
@@ -90,7 +106,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           originGenreIds: profile?.genreIds,
           limit: 20,
         });
-        cacheControl = "public, s-maxage=3600, stale-while-revalidate=86400";
+        cacheControl = hadFailures ? PARTIAL_CACHE_CONTROL : "public, s-maxage=3600, stale-while-revalidate=86400";
         break;
       }
       case "detail":
@@ -98,8 +114,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       case "similar":
       case "credits": {
         const type = url.searchParams.get("type");
-        const id = Number(url.searchParams.get("id"));
-        if ((type !== "movie" && type !== "tv") || !Number.isFinite(id)) {
+        const id = parseId(url.searchParams.get("id"));
+        if ((type !== "movie" && type !== "tv") || id === null) {
           res.statusCode = 400;
           res.end(JSON.stringify({ error: "type (movie|tv) and id are required" }));
           return;
@@ -130,14 +146,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           // transient rate-limit hit in as "confirmed: nothing to watch this
           // on" for up to an hour. Retry soon instead of trusting it.
           cacheControl = hadFailures
-            ? "public, s-maxage=30, stale-while-revalidate=60"
+            ? PARTIAL_CACHE_CONTROL
             : "public, s-maxage=3600, stale-while-revalidate=86400";
         }
         break;
       }
       case "person": {
-        const personId = Number(url.searchParams.get("id"));
-        if (!Number.isFinite(personId) || personId <= 0) {
+        const personId = parseId(url.searchParams.get("id"));
+        if (personId === null) {
           res.statusCode = 400;
           res.end(JSON.stringify({ error: "id is required" }));
           return;
@@ -175,7 +191,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.statusCode = 200;
     res.setHeader("Cache-Control", cacheControl);
     res.end(JSON.stringify(body));
-  } catch {
+  } catch (err) {
+    if (err instanceof RequestError) {
+      res.statusCode = err.status;
+      res.setHeader("Cache-Control", "no-store");
+      res.end(JSON.stringify({ error: err.message }));
+      return;
+    }
     // Upstream exceptions may contain credential-bearing request URLs.
     console.error("[tmdb] proxy request failed");
     res.statusCode = 500;
