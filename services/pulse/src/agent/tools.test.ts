@@ -8,7 +8,6 @@ import { fixtureDeps, newDb } from "../testing/fakes.js";
 import { fakeLlm } from "../testing/llm.js";
 import { runAgent } from "./loop.js";
 import { buildTools, createToolProvider, CHAT_QLOO_TOOLS, QLOO_EXTRA_TOOLS, type AgentTool, type AgentToolDeps } from "./tools.js";
-import { escapeLike } from "./tools/searchReleases.js";
 
 const TODAY = new Date("2026-10-21T06:00:00Z");
 const daysAgo = (n: number) => new Date(TODAY.getTime() - n * 86_400_000);
@@ -360,24 +359,21 @@ describe("release_brief", () => {
   });
 
   it("resolves a title by the same search as search_releases, first match, media type from the match", async () => {
-    const spy = recordingSql((t) => (t.includes("ILIKE") ? [
-      { tmdb_id: "777", media_type: "tv", title: "Fake Show", release_date: "2026-10-25", platform: "Netflix" },
-      { tmdb_id: "778", media_type: "movie", title: "Fake Show Movie", release_date: "2026-10-26", platform: null },
-    ] : []));
+    const sql = boardSql(newBoardDb({
+      releases: [{ tmdb_id: 777, media_type: "tv", title: "Fake Show", release_date: "2026-10-25" }, { tmdb_id: 778, media_type: "movie", title: "Fake Show Movie", release_date: "2026-10-26" }],
+    }));
     const f = fixtureDeps();
     const header = vi.fn(f.header);
-    const out = (await find(await buildTools(toolDeps({ sql: spy.sql, header })), "release_brief").run({ ...base, title_or_tmdb_id: "Fake Show" })) as { tmdbId: number; mediaType: string };
-    expect(spy.calls[0].values[0]).toBe("%Fake Show%");
+    const out = (await find(await buildTools(toolDeps({ sql, header })), "release_brief").run({ ...base, title_or_tmdb_id: "Fake Show" })) as { tmdbId: number; mediaType: string };
     expect(out).toMatchObject({ tmdbId: 777, mediaType: "tv" });
     expect(header).toHaveBeenCalledWith({ tmdbId: 777, mediaType: "tv" });
   });
 
   it("with a media_type given, the first match of that type", async () => {
-    const spy = recordingSql((t) => (t.includes("ILIKE") ? [
-      { tmdb_id: "777", media_type: "tv", title: "Fake Show", release_date: "2026-10-25", platform: null },
-      { tmdb_id: "778", media_type: "movie", title: "Fake Show Movie", release_date: "2026-10-26", platform: null },
-    ] : []));
-    const out = (await find(await buildTools(toolDeps({ sql: spy.sql })), "release_brief").run({ ...args, title_or_tmdb_id: "Fake Show", media_type: "movie" })) as { tmdbId: number };
+    const sql = boardSql(newBoardDb({
+      releases: [{ tmdb_id: 777, media_type: "tv", title: "Fake Show", release_date: "2026-10-25" }, { tmdb_id: 778, media_type: "movie", title: "Fake Show Movie", release_date: "2026-10-26" }],
+    }));
+    const out = (await find(await buildTools(toolDeps({ sql })), "release_brief").run({ ...args, title_or_tmdb_id: "Fake Show", media_type: "movie" })) as { tmdbId: number };
     expect(out.tmdbId).toBe(778);
   });
 
@@ -461,35 +457,39 @@ describe("release_brief size bound (free-tier token budget)", () => {
 describe("search_releases", () => {
   const tool = async (sql: AgentToolDeps["sql"]) => find(await buildTools(toolDeps({ sql })), "search_releases");
 
-  it("escapes LIKE wildcards and the escape character, so user text matches literally", () => {
-    expect(escapeLike("50%")).toBe("50\\%");
-    expect(escapeLike("a_b")).toBe("a\\_b");
-    expect(escapeLike("back\\slash")).toBe("back\\\\slash");
-    expect(escapeLike("\\%_")).toBe("\\\\\\%\\_");
+  const rel = (id: number, title: string, over = {}) => ({ tmdb_id: id, media_type: "movie" as const, title, release_date: "2026-10-22", ...over });
+  const search = async (db: Parameters<typeof newBoardDb>[0], query: string) =>
+    (await (await tool(boardSql(newBoardDb(db)))).run({ query })) as { results: { tmdbId: number; date: string }[]; query: string };
+
+  it("matches any part of a title, whatever its case, and treats the query as plain text", async () => {
+    const releases = [rel(1, "Wxyz 100% Pure"), rel(2, "Wxyz 100 Percent"), rel(3, "Wxyz a_b"), rel(4, "Wxyz axb"), rel(5, "Wxyz back\\slash")];
+    const found = async (q: string) => (await search({ releases }, q)).results.map((r) => r.tmdbId);
+    expect(await found("wXYZ 100%")).toEqual([1]);
+    expect(await found("a_b")).toEqual([3]);
+    expect(await found("back\\slash")).toEqual([5]);
+    expect(await found(".*")).toEqual([]);
   });
 
-  it("passes the pattern as a parameter, never in the statement text", async () => {
-    const spy = recordingSql([]);
-    await (await tool(spy.sql)).run({ query: "100%_\\ Dune'; DROP TABLE x;--" });
-    const [c] = spy.calls;
-    expect(c.text).not.toContain("DROP");
-    expect(c.text).toMatch(/ILIKE \? ESCAPE '\\'/);
-    expect(c.values[0]).toBe("%100\\%\\_\\\\ Dune'; DROP TABLE x;--%");
+  it("gives one row per title, the latest, with an exact title first", async () => {
+    const out = await search({
+      releases: [rel(1, "Qwvk"), rel(2, "Qwvk Part Two", { release_date: "2026-12-01" })],
+      calendar: [{ ...rel(1, "Qwvk", { release_date: "2026-11-30" }), entry_type: "Movie" }],
+    }, "QWVK");
+    expect(out.results.map((r) => [r.tmdbId, r.date])).toEqual([[1, "2026-11-30"], [2, "2026-12-01"]]);
+  });
+
+  it("does not offer a title the calendar leaves out", async () => {
+    expect((await search({ releases: [rel(1, "Hidden Film", { evidence: null })], calendar: [{ ...rel(2, "Hidden Film"), entry_type: "Movie", origin: "tmdb_upcoming" }] }, "hidden")).results).toEqual([]);
   });
 
   it("bounds the query at 80 characters and the results at 6", async () => {
-    const rows = Array.from({ length: 30 }, (_, i) => ({ tmdb_id: String(i + 1), media_type: "movie", title: `T${i}`, release_date: "2026-10-22", platform: "Netflix" }));
-    const spy = recordingSql(rows);
-    const out = (await (await tool(spy.sql)).run({ query: "q".repeat(300) })) as { results: unknown[]; query: string };
-    expect((spy.calls[0].values[0] as string).length).toBe(80 + 2);
+    const out = await search({ releases: Array.from({ length: 30 }, (_, i) => rel(i + 1, `${"q".repeat(80)} ${i}`)) }, "q".repeat(300));
     expect(out.query.length).toBe(80);
     expect(out.results).toHaveLength(6);
-    expect(spy.calls[0].text).toMatch(/LIMIT 10/); // the SQL still reads 10 (the brief's title match uses them); the tool shows 6
   });
 
   it("maps rows to tmdbId/mediaType/title/date/platform", async () => {
-    const spy = recordingSql([{ tmdb_id: "123", media_type: "tv", title: "Fake Show", release_date: "2026-10-22", platform: "Netflix" }]);
-    const out = await (await tool(spy.sql)).run({ query: "fake" });
+    const out = await search({ releases: [rel(123, "Fake Show", { media_type: "tv" })] }, "fake");
     expect(out).toMatchObject({ results: [{ tmdbId: 123, mediaType: "tv", title: "Fake Show", date: "2026-10-22", platform: "Netflix" }] });
   });
 
@@ -509,15 +509,24 @@ describe("search_releases", () => {
 
 describe("titles_shot_in", () => {
   const tool = async (sql: AgentToolDeps["sql"]) => find(await buildTools(toolDeps({ sql })), "titles_shot_in");
-  const row = (i: number, kind = "filmed", landmark: string | null = null) => ({ tmdb_id: String(i), media_type: "movie", title: `Fake Title ${i}`, release_date: "2026-10-22", kind, landmark_label: landmark });
+  const rel = (id: number, over = {}) => ({ tmdb_id: id, media_type: "movie" as const, title: `Fake Title ${id}`, release_date: "2026-10-22", ...over });
+  const at = (id: number, kind: "filmed" | "set" = "filmed", landmark: string | null = null, over = {}) =>
+    ({ tmdb_id: id, media_type: "movie", city_slug: "delhi", kind, source: "wikidata", landmark_label: landmark, ...over });
+  const shot = async (db: Parameters<typeof newBoardDb>[0]) => (await (await tool(boardSql(newBoardDb(db)))).run({ city: "delhi" })) as { titles: Record<string, unknown>[] };
 
-  it("lists titles with kind and landmark, at most 10", async () => {
-    const spy = recordingSql(Array.from({ length: 30 }, (_, i) => row(i + 1, i % 2 ? "set" : "filmed", i === 0 ? "Chandni Chowk" : null)));
-    const out = (await (await tool(spy.sql)).run({ city: "delhi" })) as { titles: Record<string, unknown>[] };
+  it("lists titles with kind and landmark, landmarks first, at most 10", async () => {
+    const n = Array.from({ length: 30 }, (_, i) => i + 1);
+    const out = await shot({ releases: n.map((i) => rel(i)), titleLocations: n.map((i) => at(i, i % 2 ? "filmed" : "set", i === 5 ? "Chandni Chowk" : null)) });
     expect(out.titles).toHaveLength(10);
-    expect(out.titles[0]).toEqual({ tmdbId: 1, mediaType: "movie", title: "Fake Title 1", releaseDate: "2026-10-22", kind: "filmed", landmark: "Chandni Chowk" });
-    expect(spy.calls[0].values).toEqual(["delhi", "delhi"]);
-    expect(spy.calls[0].text).toMatch(/LIMIT 10/);
+    expect(out.titles[0]).toEqual({ tmdbId: 5, mediaType: "movie", title: "Fake Title 5", releaseDate: "2026-10-22", kind: "filmed", landmark: "Chandni Chowk" });
+  });
+
+  it("leaves out titles the calendar leaves out, another city's, the other media type's, and records with no source", async () => {
+    const out = await shot({
+      releases: [rel(1), rel(2, { evidence: null }), rel(3), rel(4), rel(5)],
+      titleLocations: [at(1), at(2), at(3, "filmed", null, { city_slug: "mumbai" }), at(4, "filmed", null, { media_type: "tv" }), at(5, "filmed", null, { source: null }), at(6)],
+    });
+    expect(out.titles.map((t) => t.tmdbId)).toEqual([1]);
   });
 
   it("says honestly that the list is empty, and that this is not proof a title was not shot there", async () => {

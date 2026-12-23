@@ -1,50 +1,43 @@
 import { describe, expect, it, vi } from "vitest";
+import { boardSql, newBoardDb, type BoardDb } from "./testing/boardFakes.js";
 import { createTitleLookup, type TitleSql } from "./titleHeader.js";
 
-function fakeSql(tables: { release_items?: Record<string, unknown>[]; calendar_entries?: Record<string, unknown>[]; fail?: boolean }) {
-  const calls: { text: string; values: unknown[] }[] = [];
-  const sql = ((s: TemplateStringsArray, ...values: unknown[]) => {
-    const text = s.join("?").replace(/\s+/g, " ").trim();
-    calls.push({ text, values });
-    if (tables.fail) return Promise.reject(new Error("db down"));
-    if (text.includes("FROM release_items")) return Promise.resolve(tables.release_items ?? []);
-    if (text.includes("FROM calendar_entries")) return Promise.resolve(tables.calendar_entries ?? []);
-    throw new Error(`unexpected: ${text}`);
-  }) as unknown as TitleSql;
-  return { sql, calls };
-}
+const fakeSql = (rows: Pick<Partial<BoardDb>, "releases" | "calendar">) => boardSql(newBoardDb(rows)) as unknown as TitleSql;
 const key = { tmdbId: 7, mediaType: "movie" as const };
 const detail = { title: "From TMDB", posterUrl: "https://img/p.jpg", releaseDate: "2026-12-01" };
 
 describe("createTitleLookup", () => {
-  it("prefers release_items and does not call TMDB", async () => {
-    const { sql, calls } = fakeSql({ release_items: [{ title: "Local", poster_url: "https://img/l.jpg", release_date: "2026-11-05" }] });
+  it("prefers a verified streaming release and does not call TMDB", async () => {
     const tmdb = vi.fn(async () => detail);
+    const sql = fakeSql({
+      releases: [{ tmdb_id: 7, media_type: "movie", title: "Local", poster_url: "https://img/l.jpg", release_date: "2026-11-05" }],
+      calendar: [{ tmdb_id: 7, media_type: "movie", title: "Cal", release_date: "2026-12-06", entry_type: "Movie" }],
+    });
     expect(await createTitleLookup(sql, tmdb)(key)).toEqual({ title: "Local", posterUrl: "https://img/l.jpg", releaseDate: "2026-11-05" });
     expect(tmdb).not.toHaveBeenCalled();
-    expect(calls[0].text).toContain("SELECT title, poster_url, release_date::text AS release_date FROM release_items");
-    expect(calls[0].values).toEqual([7, "movie"]);
   });
 
-  it("falls back to calendar_entries, then to TMDB only when neither table has the title", async () => {
+  it("falls back to the latest calendar entry, then to TMDB only when the calendar does not show the title", async () => {
     const tmdb = vi.fn(async () => detail);
-    const cal = fakeSql({ calendar_entries: [{ title: "Cal", poster_url: null, release_date: "2026-11-06" }] });
-    expect(await createTitleLookup(cal.sql, tmdb)(key)).toEqual({ title: "Cal", posterUrl: null, releaseDate: "2026-11-06" });
+    const entry = { tmdb_id: 7, media_type: "movie" as const, title: "Cal", entry_type: "Movie" };
+    const cal = fakeSql({ calendar: [{ ...entry, release_date: "2026-11-06" }, { ...entry, release_date: "2026-10-06" }] });
+    expect(await createTitleLookup(cal, tmdb)(key)).toEqual({ title: "Cal", posterUrl: null, releaseDate: "2026-11-06" });
     expect(tmdb).not.toHaveBeenCalled();
-    expect(cal.calls[1].text).toContain("FROM calendar_entries");
 
-    expect(await createTitleLookup(fakeSql({}).sql, tmdb)(key)).toEqual(detail);
+    // A row the calendar leaves out must not supply a date (or a wrong title) here either.
+    const hidden = fakeSql({ releases: [{ tmdb_id: 7, media_type: "movie", title: "Old", release_date: "2026-11-05", evidence: null }], calendar: [{ ...entry, release_date: "2026-11-06", origin: "tmdb_upcoming" }] });
+    expect(await createTitleLookup(hidden, tmdb)(key)).toEqual(detail);
     expect(tmdb).toHaveBeenCalledWith("movie", 7);
   });
 
   it("maps an empty TMDB date to null and a TMDB failure to null", async () => {
     const empty = vi.fn(async () => ({ ...detail, releaseDate: "" }));
-    expect((await createTitleLookup(fakeSql({}).sql, empty)(key))?.releaseDate).toBeNull();
+    expect((await createTitleLookup(fakeSql({}), empty)(key))?.releaseDate).toBeNull();
     const boom = vi.fn(async () => { throw new Error("TMDB_API_KEY is not set"); });
-    expect(await createTitleLookup(fakeSql({}).sql, boom)(key)).toBeNull();
+    expect(await createTitleLookup(fakeSql({}), boom)(key)).toBeNull();
   });
 
   it("lets a database failure propagate so the caller can report it", async () => {
-    await expect(createTitleLookup(fakeSql({ fail: true }).sql, vi.fn())(key)).rejects.toThrow("db down");
+    await expect(createTitleLookup((() => Promise.reject(new Error("db down"))) as unknown as TitleSql, vi.fn())(key)).rejects.toThrow("db down");
   });
 });

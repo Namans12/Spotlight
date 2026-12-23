@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
+import { forgetVisibleReleases } from "../db/visibleReleases.js";
 import { VERIFIED_RELEASE } from "../testing/boardFakes.js";
 import { buildTools, type AgentToolDeps } from "./tools.js";
 import { createFixtureClient } from "../qloo/fixtures.js";
@@ -37,7 +38,8 @@ describe.skipIf(!url)("agent SQL tools against Postgres", () => {
     isKnown: async () => true,
     enqueueWarm: () => {},
   });
-  const tool = async (name: string) => (await buildTools(deps())).find((t) => t.spec.function.name === name)!;
+  // Rows change between these reads, which is exactly what the service's five-minute memory is not for.
+  const tool = async (name: string) => { forgetVisibleReleases(sql); return (await buildTools(deps())).find((t) => t.spec.function.name === name)!; };
   const search = async (query: string) => ((await (await tool("search_releases")).run({ query })) as { results: { tmdbId: number; mediaType: string; title: string; platform: string | null; date: string | null }[] }).results;
 
   beforeAll(cleanup);

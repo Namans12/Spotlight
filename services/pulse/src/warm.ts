@@ -9,6 +9,7 @@ import { fetchHeatmap, fetchPlaceTags } from "./brief.js";
 import { listCandidates, type BoardDeps, type BoardSql } from "./board.js";
 import { fetchBoardRank } from "./boardRank.js";
 import { getCachedEntities } from "./db/entities.js";
+import { forgetVisibleReleases } from "./db/visibleReleases.js";
 import { BUSINESS_TYPES } from "./businessTypes.js";
 import { allCities, type City } from "./cities.js";
 import { getEvidence, type EvidenceKind } from "./evidence.js";
@@ -90,6 +91,8 @@ export async function warmCity(deps: WarmDeps, city: City, _type: BusinessType):
  *  it does not stop the other cities. */
 export async function warmCities(deps: WarmDeps, cities: City[] = allCities().filter((c) => c.prewarm)): Promise<WarmReport> {
   const total: WarmReport = { warmed: 0, failed: 0 };
+  // The scheduled run follows the release bot, so the release tables have just changed.
+  forgetVisibleReleases(deps.sql);
   for (const city of cities) {
     for (const type of Object.keys(BUSINESS_TYPES) as BusinessType[]) {
       try {

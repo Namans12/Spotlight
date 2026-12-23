@@ -63,6 +63,11 @@ export function boardSql(db: BoardDb) {
         event_region: r.evidence?.region ?? null, evidence: r.evidence ?? null, source: null, source_url: r.source_url ?? null, observation_fingerprint: null,
       })));
     }
+    if (text.includes("to_char(release_date, 'YYYY-MM') AS month")) {
+      db.calls.push({ text, values });
+      const months = new Set([...db.releases, ...db.calendar].map((r) => r.release_date.slice(0, 7)));
+      return Promise.resolve([...months].sort().map((month) => ({ month })));
+    }
     if (text.includes("MAX(popularity)") && text.includes("FROM release_items")) {
       db.calls.push({ text, values });
       const ids = new Set((values[0] as number[]).map(Number));
@@ -77,7 +82,7 @@ export function boardSql(db: BoardDb) {
       db.calls.push({ text, values });
       const [slug, ids] = values as [string, number[]];
       const want = new Set(ids.map(Number));
-      return Promise.resolve(db.titleLocations.filter((l) => l.city_slug === slug && want.has(l.tmdb_id)).map((l) => ({ ...l, tmdb_id: String(l.tmdb_id) })));
+      return Promise.resolve(db.titleLocations.filter((l) => l.city_slug === slug && l.source !== null && want.has(l.tmdb_id)).map((l) => ({ ...l, tmdb_id: String(l.tmdb_id) })));
     }
     return base(strings, ...values);
   }) as unknown as BoardDeps["sql"];

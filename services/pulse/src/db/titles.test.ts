@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { boardSql, newBoardDb } from "../testing/boardFakes.js";
 import { getPopularity, isKnownTitle, type TitlesSql } from "./titles.js";
 
 function recorder(rows: Record<string, unknown>[]) {
@@ -12,19 +13,23 @@ function recorder(rows: Record<string, unknown>[]) {
 const key = { tmdbId: 7, mediaType: "tv" as const };
 
 describe("isKnownTitle", () => {
-  it("checks release_items, calendar_entries and resolved qloo_entities with parameters only", async () => {
-    const { sql, calls } = recorder([{ known: true }]);
-    expect(await isKnownTitle(sql, key)).toBe(true);
-    const t = calls[0].text;
-    expect(t).toContain("FROM release_items WHERE tmdb_id = ? AND media_type = ?");
-    expect(t).toContain("FROM calendar_entries WHERE tmdb_id = ?");
-    expect(t).toContain("COALESCE(media_type, CASE lower(btrim(entry_type)) WHEN 'movie' THEN 'movie' WHEN 'show' THEN 'tv' END) = ?");
-    expect(t).toContain("FROM qloo_entities WHERE tmdb_id = ? AND media_type = ? AND not_found = false");
-    expect(calls[0].values).toEqual([7, "tv", 7, "tv", 7, "tv"]);
+  const known = (db: Parameters<typeof newBoardDb>[0], k = key) => isKnownTitle(boardSql(newBoardDb(db)), k);
+  const release = { tmdb_id: 7, media_type: "tv" as const, title: "Fake", release_date: "2026-10-23" };
+  const entry = { ...release, entry_type: "Show" };
+
+  it("knows a title the calendar shows, from either release table", async () => {
+    expect(await known({ releases: [release] })).toBe(true);
+    expect(await known({ calendar: [{ ...entry, media_type: null }] })).toBe(true);
+    expect(await known({ releases: [release] }, { tmdbId: 7, mediaType: "movie" as never })).toBe(false);
   });
-  it("is false when nothing matches or the row is missing", async () => {
-    expect(await isKnownTitle(recorder([{ known: false }]).sql, key)).toBe(false);
-    expect(await isKnownTitle(recorder([]).sql, key)).toBe(false);
+  it("does not know a title whose only rows the calendar leaves out", async () => {
+    expect(await known({ releases: [{ ...release, evidence: null }], calendar: [{ ...entry, origin: "tmdb_upcoming" }] })).toBe(false);
+  });
+  it("knows a title resolved to a Qloo entity before, but not a cached miss", async () => {
+    const row = { tmdb_id: 7, media_type: "tv", qloo_entity_id: "q", method: "imdb", not_found: false, resolved_at: new Date() };
+    expect(await known({ entities: [row] })).toBe(true);
+    expect(await known({ entities: [{ ...row, qloo_entity_id: null, method: null, not_found: true }] })).toBe(false);
+    expect(await known({})).toBe(false);
   });
 });
 
