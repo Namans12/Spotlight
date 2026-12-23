@@ -1,3 +1,4 @@
+import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { Clock, Filter, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -101,7 +102,9 @@ export function WatchNowBar({
       {(filters.platforms.length > 0 || (filters.availabilityTypes?.length ?? 0) > 0) && (
         <p className="text-xs text-muted-foreground">Unknown availability appears only when selected without a service filter.</p>
       )}
-      <div className="flex flex-wrap gap-1.5">
+      {/* One swipeable line on a phone, where wrapping took five rows and pushed
+          the list itself below the fold. */}
+      <ScrollStrip className="flex gap-1.5 -mx-4 px-4 py-0.5 *:shrink-0 sm:mx-0 sm:flex-wrap sm:px-0">
         {/* Films vs series first: it is the coarsest cut and the one people
             reach for most ("I want a film tonight, not three more episodes"). */}
         <Chip active={filters.mediaType === 'movie'} onClick={() => onChange({ ...filters, mediaType: filters.mediaType === 'movie' ? null : 'movie' })}>
@@ -138,7 +141,7 @@ export function WatchNowBar({
             {name}
           </Chip>
         ))}
-      </div>
+      </ScrollStrip>
     </div>
   );
 }

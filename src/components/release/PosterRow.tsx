@@ -1,3 +1,4 @@
+import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { Movie } from '@/types/movie';
 import { PosterCard } from '@/components/release/PosterCard';
 import { fromMovie } from '@/types/digest';
@@ -44,7 +45,7 @@ export function PosterRow({ title, items, icon, subtitle, reasonFor, onSuppress,
         <h3 className="font-display text-lg font-semibold text-foreground leading-none">{title}</h3>
         {subtitle && <span className="text-xs text-muted-foreground truncate">{subtitle}</span>}
       </div>
-      <div className="flex gap-3 overflow-x-auto hide-scrollbar pb-2 -mx-1 px-1">
+      <ScrollStrip arrows label={title} className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
         {items.map((movie) => (
           <PosterCard
             key={`${movie.mediaType}-${movie.id}`}
@@ -53,7 +54,7 @@ export function PosterRow({ title, items, icon, subtitle, reasonFor, onSuppress,
             rating={ratingFor(movie.mediaType, movie.id)}
             seasons={seasonsFor(movie.mediaType, movie.id)}
             providers={resolveProviders(movie.mediaType, movie.id)}
-            className="flex-shrink-0 w-[130px] sm:w-[150px]"
+            className="flex-shrink-0 w-[140px] sm:w-[150px]"
             onAddToWatchlist={() => wl.addToWatchlist(movie)}
             onAddToWatchLater={() => wl.addToWatchLater(movie)}
             onToggleWatched={() => wl.toggleWatched(movie)}
@@ -62,7 +63,7 @@ export function PosterRow({ title, items, icon, subtitle, reasonFor, onSuppress,
             onSuppress={onSuppress ? () => onSuppress(movie) : undefined}
           />
         ))}
-      </div>
+      </ScrollStrip>
     </section>
   );
 }

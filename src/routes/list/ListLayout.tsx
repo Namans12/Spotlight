@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { AddToListDialog } from '@/components/watchlist/AddToListDialog';
+import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { Toolbar } from '@/components/layout/Toolbar';
 import { cn } from '@/lib/utils';
 import { Movie } from '@/types/movie';
@@ -22,11 +23,12 @@ export default function ListLayout() {
 
   return (
     <div className="space-y-5">
+      <h1 className="sr-only">My List</h1>
       <Toolbar>
-        <div className="flex h-toolbar items-center px-4 sm:px-gutter">
+        <ScrollStrip className="flex h-toolbar items-center px-4 sm:px-gutter">
           {/* Routed tabs, so they can't use the button-based Segmented control —
               matched to it by hand: one track, same 36px height, same radii. */}
-          <nav className="flex h-control items-center gap-0.5 rounded-lg bg-secondary p-0.5">
+          <nav aria-label="My lists" className="flex h-control shrink-0 items-center gap-0.5 rounded-lg bg-secondary p-0.5">
             {SUB_TABS.map((tab) => (
               <NavLink
                 key={tab.to}
@@ -46,7 +48,7 @@ export default function ListLayout() {
               </NavLink>
             ))}
           </nav>
-        </div>
+        </ScrollStrip>
       </Toolbar>
 
       <Outlet context={{ setAddToListMovie }} />

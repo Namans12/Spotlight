@@ -9,7 +9,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useMediaScope, type MediaScope } from '@/hooks/useMediaScope';
 import { useSidebar } from './sidebar-context';
 import { cn } from '@/lib/utils';
-import { Film, Tv, LayoutGrid, List, Eye, RefreshCw, LogOut, Bell } from 'lucide-react';
+import { Menu, Film, Tv, LayoutGrid, List, Eye, RefreshCw, LogOut, Bell } from 'lucide-react';
 
 const SCOPE_OPTIONS: { id: MediaScope; label: string; icon: React.ReactNode }[] = [
   { id: 'all', label: 'All', icon: <LayoutGrid size={13} /> },
@@ -163,6 +163,7 @@ export function Topbar() {
           aria-label={isMobile ? (mobileOpen ? 'Close navigation' : 'Open navigation') : expanded ? 'Collapse sidebar' : 'Expand sidebar'}
           className="flex shrink-0 items-center gap-2 md:hidden"
         >
+          <Menu size={20} className="text-muted-foreground" aria-hidden />
           <SpotlightLogo size={26} />
           <span className="font-display text-base font-semibold tracking-tight text-foreground">Spotlight</span>
         </button>

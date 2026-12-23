@@ -212,7 +212,7 @@ export function AgentChat() {
   if (!supported) return null;
 
   return (
-    <div style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 200, fontFamily: 'inherit' }}>
+    <div className="fixed right-4 bottom-[calc(var(--bottom-nav-h)+1rem+env(safe-area-inset-bottom))] z-[200] md:right-6 md:bottom-6">
       {!open && (
         <button
           onClick={() => setOpen(true)}
@@ -223,7 +223,7 @@ export function AgentChat() {
       )}
 
       {open && (
-        <div className="flex h-[560px] w-[380px] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
+        <div className="flex h-[min(560px,calc(100dvh-8rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <MessageCircle size={16} className="text-accent" /> Spotlight AI

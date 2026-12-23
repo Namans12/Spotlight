@@ -8,6 +8,7 @@ import { ActionButton } from '@/components/watchlist/ActionButton';
 import { PosterCard } from '@/components/release/PosterCard';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { fromMovie } from '@/types/digest';
+import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { PosterRow } from '@/components/release/PosterRow';
 import { useSuggestions } from '@/hooks/useSuggestions';
 import { useMediaScope } from '@/hooks/useMediaScope';
@@ -130,7 +131,7 @@ export default function Browse() {
   return (
     <div className="space-y-8 animate-[fade-in_0.3s_ease-out]">
       <div className="flex items-center justify-between">
-        <h2 className="font-display text-lg font-semibold text-foreground">Discover</h2>
+        <h1 className="font-display text-lg font-semibold text-foreground">Discover</h1>
         <button
           onClick={handleRefresh}
           disabled={refreshState !== 'idle'}
@@ -223,22 +224,22 @@ export default function Browse() {
             <TrendingUp size={16} className="text-accent shrink-0" />
             <h3 className="font-display text-lg font-semibold text-foreground leading-none">Trending This Week</h3>
           </div>
-          <div className="flex gap-3 overflow-x-auto hide-scrollbar pb-2 -mx-1 px-1">
+          <ScrollStrip arrows label="Trending This Week" className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
             {trending.map((movie) => (
               <PosterCard
-                key={movie.id}
+                key={`${movie.mediaType}-${movie.id}`}
                 item={fromMovie(movie)}
                 linkTo={`/title/${movie.mediaType}/${movie.id}`}
                 seasons={seasonsFor(movie.mediaType, movie.id)}
                 providers={providersFor(movie.mediaType, movie.id)}
-                className="flex-shrink-0 w-[130px] sm:w-[150px]"
+                className="flex-shrink-0 w-[140px] sm:w-[150px]"
                 onAddToWatchlist={() => wl.addToWatchlist(movie)}
                 onAddToWatchLater={() => wl.addToWatchLater(movie)}
                 onToggleWatched={() => wl.toggleWatched(movie)}
                 watched={wl.isWatched(movie.mediaType, movie.id)}
               />
             ))}
-          </div>
+          </ScrollStrip>
         </section>
       )}
 
@@ -248,22 +249,22 @@ export default function Browse() {
             <Film size={16} className="text-accent shrink-0" />
             <h3 className="font-display text-lg font-semibold text-foreground leading-none">Popular Movies</h3>
           </div>
-          <div className="flex gap-3 overflow-x-auto hide-scrollbar pb-2 -mx-1 px-1">
+          <ScrollStrip arrows label="Popular Movies" className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
             {popularMovies.map((movie) => (
               <PosterCard
-                key={movie.id}
+                key={`${movie.mediaType}-${movie.id}`}
                 item={fromMovie(movie)}
                 linkTo={`/title/${movie.mediaType}/${movie.id}`}
                 seasons={seasonsFor(movie.mediaType, movie.id)}
                 providers={providersFor(movie.mediaType, movie.id)}
-                className="flex-shrink-0 w-[130px] sm:w-[150px]"
+                className="flex-shrink-0 w-[140px] sm:w-[150px]"
                 onAddToWatchlist={() => wl.addToWatchlist(movie)}
                 onAddToWatchLater={() => wl.addToWatchLater(movie)}
                 onToggleWatched={() => wl.toggleWatched(movie)}
                 watched={wl.isWatched(movie.mediaType, movie.id)}
               />
             ))}
-          </div>
+          </ScrollStrip>
         </section>
       )}
 
@@ -279,22 +280,22 @@ export default function Browse() {
             <Tv size={16} className="text-accent shrink-0" />
             <h3 className="font-display text-lg font-semibold text-foreground leading-none">Popular TV Shows</h3>
           </div>
-          <div className="flex gap-3 overflow-x-auto hide-scrollbar pb-2 -mx-1 px-1">
+          <ScrollStrip arrows label="Popular TV Shows" className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
             {popularTV.map((movie) => (
               <PosterCard
-                key={movie.id}
+                key={`${movie.mediaType}-${movie.id}`}
                 item={fromMovie(movie)}
                 linkTo={`/title/${movie.mediaType}/${movie.id}`}
                 seasons={seasonsFor(movie.mediaType, movie.id)}
                 providers={providersFor(movie.mediaType, movie.id)}
-                className="flex-shrink-0 w-[130px] sm:w-[150px]"
+                className="flex-shrink-0 w-[140px] sm:w-[150px]"
                 onAddToWatchlist={() => wl.addToWatchlist(movie)}
                 onAddToWatchLater={() => wl.addToWatchLater(movie)}
                 onToggleWatched={() => wl.toggleWatched(movie)}
                 watched={wl.isWatched(movie.mediaType, movie.id)}
               />
             ))}
-          </div>
+          </ScrollStrip>
         </section>
       )}
     </div>

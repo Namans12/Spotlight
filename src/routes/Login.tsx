@@ -31,7 +31,8 @@ export default function Login() {
 
   useEffect(() => {
     if (!CLIENT_ID) {
-      setError('Sign-in is not configured (missing VITE_GOOGLE_CLIENT_ID).');
+      console.error('[login] VITE_GOOGLE_CLIENT_ID is not set for this build');
+      setError('Sign-in is unavailable right now. You can still browse releases and search without an account.');
       return;
     }
 
@@ -84,7 +85,7 @@ export default function Login() {
   return (
     <div className="flex flex-col items-center justify-center py-20 max-w-sm mx-auto text-center">
       <Sparkles size={32} className="mb-3 text-accent opacity-80" />
-      <h2 className="font-display text-lg font-bold text-foreground">Sign in to Spotlight</h2>
+      <h1 className="font-display text-xl font-bold text-foreground">Sign in to Spotlight</h1>
       <p className="text-xs text-muted-foreground mt-1 mb-6">Your watchlist is private to your account and follows you to any device.</p>
 
       {!scriptReady && !error && <Loader2 size={20} className="animate-spin text-accent mb-4" />}
@@ -105,7 +106,7 @@ export default function Login() {
         </button>
       )}
 
-      {error && <p className="text-xs text-danger font-medium mt-4">{error}</p>}
+      {error && <p role="alert" className="text-xs text-danger font-medium mt-4">{error}</p>}
     </div>
   );
 }

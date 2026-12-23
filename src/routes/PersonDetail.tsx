@@ -7,6 +7,7 @@ import { ReleaseGrid } from '@/components/release/ReleaseGrid';
 import { useRatings } from '@/hooks/useRatings';
 import { fromMovie } from '@/types/digest';
 import { tmdbProfile } from '@/lib/tmdbImage';
+import { FallbackImage } from '@/components/ui/fallback-image';
 import { formatDate } from '@/lib/format';
 import { personMeta } from '../../shared/seo';
 import { useDocumentMeta, siteUrl } from '@/hooks/useDocumentMeta';
@@ -76,11 +77,11 @@ export default function PersonDetail() {
 
       <header className="flex gap-4 items-start px-1">
         <div className="w-24 h-24 rounded-2xl overflow-hidden bg-secondary shrink-0 flex items-center justify-center ring-1 ring-border">
-          {photo ? (
-            <img src={photo.src} srcSet={photo.srcSet} alt="" decoding="async" className="w-full h-full object-cover" />
-          ) : (
-            <User size={32} className="text-muted-foreground" aria-hidden />
-          )}
+          <FallbackImage
+            image={photo}
+            className="w-full h-full object-cover"
+            fallback={<User size={32} className="text-muted-foreground" aria-hidden />}
+          />
         </div>
         <div className="min-w-0">
           <h1 className="font-display text-xl sm:text-2xl font-bold text-foreground leading-tight">{data.name}</h1>
