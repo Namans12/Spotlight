@@ -12,6 +12,7 @@ import {
   tmdbDiscover,
   tmdbWatchProvidersBatch,
   tmdbRecommendationBuckets,
+  MAX_PROVIDER_BATCH_KEYS,
   type ProviderKey,
 } from "../../lib/tmdbProxy.js";
 import { scoreCandidates } from "../../lib/recommendations.js";
@@ -41,11 +42,17 @@ function parseProviderKeys(raw: string): ProviderKey[] {
 // not worth keeping.
 const PARTIAL_CACHE_CONTROL = "public, s-maxage=30, stale-while-revalidate=60";
 
-/** Rate-limit units for one request, roughly its share of upstream calls. */
+// A batch makes one upstream call per title. Browse asks for about 75 titles a
+// visit and Tonight for 80 per search, so a unit per title would turn ordinary
+// visitors away; a unit per ten still holds one caller to 1,200 lookups a minute.
+const TITLES_PER_UNIT = 10;
+
+/** Rate-limit units for one request, rising with the upstream calls it makes. */
 function requestCost(route: string, params: URLSearchParams): number {
   if (route === "you-may-also-like") return 4;
   if (route === "providers-batch") {
-    return Math.min(4, Math.ceil((params.get("ids") ?? "").split(",").length / 25));
+    const titles = Math.min(MAX_PROVIDER_BATCH_KEYS, parseProviderKeys(params.get("ids") ?? "").length);
+    return Math.max(1, Math.ceil(titles / TITLES_PER_UNIT));
   }
   return 1;
 }
