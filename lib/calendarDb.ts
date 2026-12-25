@@ -3,6 +3,7 @@ import type { CalendarEntryDTO } from "../shared/types/calendar.js";
 import { classifyPlatform, isKnownStreamer, mediaTypeFromEntryType, normalizePlatforms, splitPlatformField } from "../shared/platforms.js";
 import { reviewedCalendarEntry, reviewedTmdbReviewAfterEvidence } from "./calendarReconciliation.js";
 import { reviewFreshness } from "../shared/calendarFreshness.js";
+import { dateHasMoved, hideRepeatedListings, type MovedListing } from "./calendarRepeats.js";
 import { hasUnverifiedEditorialTmdbIdentity, reviewedEditorialDateConflict, reviewedEditorialTmdbIdentity } from "./calendarIdentity.js";
 
 /** Only merge observations when all event dimensions are known and agree.
@@ -28,10 +29,25 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     ORDER BY release_date, tmdb_id, media_type
   `;
   const calendarRows = await sql`
+    -- Titles TMDB has given more than one date, in any month.
+    WITH redated AS (
+      SELECT tmdb_id, media_type, evidence->>'date_source' AS date_source, evidence->>'region' AS region,
+        jsonb_agg(jsonb_build_object('releaseDate', release_date::text, 'observedAt', evidence->>'observed_at', 'createdAt', created_at)) AS dates
+      FROM calendar_entries
+      WHERE origin = 'tmdb_upcoming' AND tmdb_id IS NOT NULL AND evidence IS NOT NULL
+      GROUP BY 1, 2, 3, 4
+      HAVING count(DISTINCT release_date) > 1
+    )
     SELECT id, origin, release_date::text AS release_date, title, language, entry_type, platform_or_distributor,
       tmdb_id, media_type, details, poster_url, origin_region, origin_release_date::text AS origin_release_date,
       evidence->>'region' AS event_region, evidence, source, source_url,
-      (to_jsonb(calendar_entries) - 'id' - 'created_at' - 'source_key' - 'is_theatrical')::text AS observation_fingerprint
+      (to_jsonb(calendar_entries) - 'id' - 'created_at' - 'source_key' - 'is_theatrical')::text AS observation_fingerprint,
+      CASE WHEN origin = 'tmdb_upcoming' THEN (
+        SELECT redated.dates FROM redated
+        WHERE redated.tmdb_id = calendar_entries.tmdb_id AND redated.media_type = calendar_entries.media_type
+          AND redated.date_source = calendar_entries.evidence->>'date_source'
+          AND redated.region IS NOT DISTINCT FROM calendar_entries.evidence->>'region'
+      ) END AS recorded_dates
     FROM calendar_entries
     WHERE date_trunc('month', release_date::timestamp) = date_trunc('month', ${monthStart}::date)
       AND (evidence->>'region' IS NULL OR evidence->>'region' = ${region} OR
@@ -105,6 +121,7 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
       availabilityTypes: row.evidence?.provider_types ?? null, evidenceStatus: "regional" });
   }
   const seenEditorialObservations = new Set<string>();
+  const moved: MovedListing[] = [];
   for (const row of calendarRows) {
     // Copies from the same Wikipedia observation are not separate releases.
     // Ignore only storage metadata and the unsupported legacy theatrical flag;
@@ -121,6 +138,11 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     // The SQL includes unverified TMDB candidates so exact manual reviews can
     // be applied. Never expose the rest merely because they were fetched.
     if (row.origin === 'tmdb_upcoming' && row.evidence == null && !review) continue;
+    // A reviewed date stays for its reviewer to settle.
+    if (!review && dateHasMoved(String(row.release_date), row.evidence?.observed_at, row.recorded_dates)) {
+      moved.push({ title: row.title, language: row.language, releaseDate: String(row.release_date) });
+      continue;
+    }
     if (review?.type === 'regional' && review.region !== region) continue;
     const reviewInput = { origin: row.origin, tmdb_id: row.tmdb_id, media_type: row.media_type,
       title: row.title, language: row.language, release_date: String(row.release_date), source_url: row.source_url,
@@ -162,5 +184,5 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
       dateConflict: review?.type === 'conflict' ? review : identityDateConflict });
   }
   entries.sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.title.localeCompare(b.title));
-  return entries;
+  return hideRepeatedListings(entries, moved);
 }
