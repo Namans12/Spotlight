@@ -805,7 +805,7 @@ export function providerCacheKey(key: ProviderKey): string {
 // REQUEST_TIMEOUT_MS, so 100 legs in flight cost the same wall-clock worst
 // case as 10 -- the ceiling exists to bound the size of one function
 // invocation and one upstream burst, not to ration sequential latency.
-const MAX_PROVIDER_BATCH_KEYS = 100;
+export const MAX_PROVIDER_BATCH_KEYS = 100;
 
 /** Minutes for one sitting: a film's runtime, or a series' typical episode
  *  length. Episode length is the right number for a series — "I have 40

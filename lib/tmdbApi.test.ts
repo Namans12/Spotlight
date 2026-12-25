@@ -108,4 +108,24 @@ describe('rate limiting', () => {
     expect(Number(res.headers['retry-after'])).toBeLessThanOrEqual(60);
     expect(res.headers['cache-control']).toBe('no-store');
   });
+
+  const batch = (ids: number[]) => get(`providers-batch?ids=${ids.map((id) => `movie:${id}`).join(',')}`, from);
+  const titles = (count: number, first = 1) => Array.from({ length: count }, (_, i) => first + i);
+
+  it('holds one caller to about 1,200 title lookups a minute', async () => {
+    for (let i = 0; i < 40; i += 1) await batch(titles(100, i * 100 + 1));
+    expect(vi.mocked(fetch).mock.calls.length).toBeLessThanOrEqual(1200);
+  });
+
+  it('leaves room to change what to watch tonight several times a minute', async () => {
+    for (let change = 0; change < 8; change += 1) {
+      for (let page = 1; page <= 6; page += 1) expect((await get(`discover?type=movie&page=${page}`, from)).status).toBe(200);
+      expect((await batch(titles(80, change * 80 + 1))).status).toBe(200);
+    }
+  });
+
+  it('charges a batch for the titles it looks up, not for repeats or malformed ids', async () => {
+    const padded = `${'movie:7,'.repeat(300)}nonsense`;
+    for (let i = 0; i < 60; i += 1) expect((await get(`providers-batch?ids=${padded}`, from)).status).toBe(200);
+  });
 });
