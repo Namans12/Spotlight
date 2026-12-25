@@ -640,6 +640,13 @@ re-run; a clean database just reports zero groups.
     python scripts/reconcile_calendar_duplicates.py --dry-run
     python scripts/reconcile_calendar_duplicates.py
 
+**Repeats hidden from the page.** `lib/calendarRepeats.ts` hides two kinds of
+repeat when a month is read, and changes no stored rows. An unconfirmed film
+listing is dropped when the same month already has a confirmed cinema release
+with the same title and language within 14 days. A TMDB date is dropped once a
+later run records a different one, unless the first date had already passed by
+then. Entries with a reviewed note always stay.
+
 **Calendar identity checks are read-only.** `backfill_calendar_tmdb.py` reports potential matches for unlinked entries, while `verify_calendar_tmdb_links.py` reports potential mismatches on existing links. Title and date similarity cannot establish identity; verify candidates against independent sources before changing a record. Neither command updates titles, languages, posters, identities, or evidence.
 
     python scripts/verify_calendar_tmdb_links.py --dry-run
