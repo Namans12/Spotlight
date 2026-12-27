@@ -20,7 +20,7 @@ export function RouteFallback({ label = 'Loading' }: { label?: string }) {
       aria-label={label}
     >
       <Loader2
-        size={22}
+        size={20}
         className="animate-spin text-muted-foreground"
         style={{ animation: 'spin 1s linear infinite, fade-in 200ms ease-out 250ms both' }}
       />

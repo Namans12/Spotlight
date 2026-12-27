@@ -72,7 +72,7 @@ export function WatchlistView({ items, onReorder, onMarkWatched, onRemove, onAdd
   if (items.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-        <ListX size={48} className="mb-3 opacity-40" />
+        <ListX size={40} strokeWidth={1.5} className="mb-3 opacity-40" />
         <p className="text-sm">{emptyMessage}</p>
       </div>
     );
@@ -118,7 +118,7 @@ export function WatchlistView({ items, onReorder, onMarkWatched, onRemove, onAdd
         {bar}
         {visible.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-            <SearchX size={36} className="mb-3 opacity-40" />
+            <SearchX size={40} strokeWidth={1.5} className="mb-3 opacity-40" />
             <p className="text-sm">Nothing on your list fits that right now.</p>
           </div>
         ) : (

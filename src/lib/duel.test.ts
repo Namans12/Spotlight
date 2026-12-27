@@ -4,11 +4,13 @@ import {
   recordPick,
   scoreCandidate,
   nextPair,
-  duelWinner,
+  bestMatch,
   explainWinner,
   type DuelCandidate,
   type Weights,
 } from './duel';
+import type { PickCandidate } from './pickScore';
+import type { ProviderOffer } from '../../shared/types/availability';
 
 function candidate(id: number, over: Partial<DuelCandidate> = {}): DuelCandidate {
   return {
@@ -165,6 +167,21 @@ describe('nextPair', () => {
     expect(challenger.id).toBe(3);
   });
 
+  it('does not pick a challenger only because little is known about it', () => {
+    const leader = candidate(1, { genres: ['Thriller'] });
+    const bare = candidate(2, { genres: undefined, runtime: undefined, originalLanguage: 'fr', releaseDate: '1980-01-01' });
+    const different = candidate(3, { genres: ['Comedy'], runtime: 30 });
+    expect(nextPair([leader, bare, candidate(4, { genres: ['Thriller'] }), different], {}, new Set())![1].id).toBe(3);
+  });
+
+  it('compares the share of attributes, so a title listed under many genres is not penalised', () => {
+    const leader = candidate(1, { genres: ['Thriller', 'Crime'] });
+    // Four of eight shared beside three of four.
+    const broad = candidate(2, { genres: ['Thriller', 'Comedy', 'Romance', 'Music', 'Family'] });
+    const narrow = candidate(3, { genres: ['Drama'], runtime: undefined });
+    expect(nextPair([leader, narrow, broad], {}, new Set())![1].id).toBe(2);
+  });
+
   it('never offers a title already shown', () => {
     const seen = new Set(['movie:1', 'movie:2']);
     const pair = nextPair(pool, {}, seen)!;
@@ -177,44 +194,27 @@ describe('nextPair', () => {
   });
 });
 
-describe('duelWinner', () => {
-  // "You chose these five, so watch this sixth thing you never saw" is a
-  // non-sequitur however good the maths behind it is.
-  it('only ever answers with something the reader actually picked', () => {
-    const never = candidate(99, { genres: ['Thriller'] });
-    const picks = [
-      { winner: candidate(1, { genres: ['Comedy'] }), loser: candidate(2) },
-      { winner: candidate(3, { genres: ['Comedy'] }), loser: candidate(4) },
-    ];
-    const weights: Weights = { 'genre:Thriller': 100 };
+describe('bestMatch', () => {
+  const pick = (id: number, base: number, over: Partial<DuelCandidate> = {}): PickCandidate => ({ ...candidate(id, over), base });
+  const streams = [{ provider: 'Netflix', type: 'subscription' as const }];
+  const none = () => undefined;
 
-    const winner = duelWinner(picks, weights);
-
-    expect(winner!.id).not.toBe(never.id);
-    expect([1, 3]).toContain(winner!.id);
+  it('lets the picks overturn a small difference in merit but not a large one', () => {
+    const weights: Weights = { 'genre:Thriller': 3 };
+    const thriller = pick(1, 30, { genres: ['Thriller'] });
+    expect(bestMatch([pick(2, 40), thriller], weights, none)!.id).toBe(1);
+    expect(bestMatch([pick(2, 60), thriller], weights, none)!.id).toBe(2);
   });
 
-  it('picks the chosen title that best fits the accumulated evidence', () => {
-    const picks = [
-      { winner: candidate(1, { genres: ['Comedy'] }), loser: candidate(2) },
-      { winner: candidate(3, { genres: ['Thriller'] }), loser: candidate(4) },
-    ];
-    expect(duelWinner(picks, { 'genre:Thriller': 5 })!.id).toBe(3);
-    expect(duelWinner(picks, { 'genre:Comedy': 5 })!.id).toBe(1);
+  it('prefers a title that streams in India to a better match that does not', () => {
+    const items = [pick(1, 90), pick(2, 20), pick(3, 50)];
+    const offers: Record<number, ProviderOffer[] | undefined> = { 1: [], 2: streams };
+    expect(bestMatch(items, {}, (item) => offers[item.id])!.id).toBe(2);
+    expect(bestMatch(items.filter((item) => item.id !== 2), {}, (item) => offers[item.id])!.id).toBe(3);
   });
 
-  // A preference expressed once the evidence had accumulated is worth more
-  // than one expressed cold in round one.
-  it('breaks an exact tie toward the later pick', () => {
-    const picks = [
-      { winner: candidate(1, { genres: ['Drama'] }), loser: candidate(2) },
-      { winner: candidate(3, { genres: ['Drama'] }), loser: candidate(4) },
-    ];
-    expect(duelWinner(picks, {})!.id).toBe(3);
-  });
-
-  it('has no answer without any picks', () => {
-    expect(duelWinner([], {})).toBeNull();
+  it('has no answer without any titles', () => {
+    expect(bestMatch([], {}, none)).toBeNull();
   });
 });
 
@@ -245,9 +245,14 @@ describe('explainWinner', () => {
 
   // They chose Movies or Shows before the first pair, so it is no discovery.
   it('does not tell the reader they kept choosing films', () => {
-    const weights: Weights = { 'type:movie': 5, 'genre:Drama': 1 };
+    const weights: Weights = { 'type:movie': 5, 'genre:Drama': 2 };
     expect(explainWinner(candidate(1), weights)).toBe('You kept choosing drama.');
     expect(explainWinner(candidate(1), { 'type:movie': 5 })).toBeNull();
+  });
+
+  it('calls one pick a match, not a habit', () => {
+    expect(explainWinner(candidate(1), { 'genre:Drama': 1 })).toBe('Matches your picks: drama.');
+    expect(explainWinner(candidate(1), { 'genre:Drama': 2, 'decade:2010s': 1 })).toBe('You kept choosing drama.');
   });
 
   // The reader knows what language they watch in; saying it back is an
@@ -290,7 +295,7 @@ describe('the whole run diverges on different answers', () => {
         picks.push({ winner, loser });
         weights = recordPick(weights, { winner, loser });
       }
-      return duelWinner(picks, weights);
+      return bestMatch(picks.map((pick) => ({ ...pick.winner, base: 0 })), weights, () => undefined);
     }
 
     const thrillerFan = run((a, b) => (a.genres?.includes('Thriller') ? a : b));

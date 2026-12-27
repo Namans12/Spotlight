@@ -47,7 +47,7 @@ export function ActionButton({ onClick, icon, label, className, successClassName
     >
       {added ? (
         <>
-          <Check size={13} strokeWidth={3} className="shrink-0 animate-scale-in" />
+          <Check size={16} className="shrink-0 animate-scale-in" />
           {label && <span className={labelClassName}>Added</span>}
         </>
       ) : (

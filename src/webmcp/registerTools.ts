@@ -293,6 +293,8 @@ export async function registerSpotlightTools(queryClient: QueryClient, signal: A
             releaseDate: e.releaseDate,
             platform: e.platform,
             kind: e.kind,
+            season: e.seasonPremiere?.season,
+            smallerRelease: e.prominence === 'minor',
           })),
         };
       },

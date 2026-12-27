@@ -49,7 +49,7 @@ export function SortableMovieCard({ item, index, onMarkWatched, onRemove, onAddT
             {...listeners}
             type="button"
             aria-label={`Reorder ${item.title}`}
-            className="flex items-center cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none"
+            className="-m-3 grid size-10 shrink-0 place-items-center cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none"
           >
             <GripVertical size={16} aria-hidden />
           </button>

@@ -53,7 +53,7 @@ def test_migration_and_writers_keep_distinct_events(monkeypatch, tmp_path):
             cur.execute((ROOT / 'migrations/0018_event_identity.sql').read_text(encoding='utf-8-sig'))
             base = dict(release_date='2026-11-09', title='Same', language='en', entry_type='Movie', is_theatrical=True,
                         platform=None, details=None, source_url='https://example.org/film', tmdb_id=1, media_type='movie',
-                        poster_url=None, origin_region=None, origin_release_date=None, event_region='IN', source_key='tmdb-1')
+                        poster_url=None, origin_region=None, origin_release_date=None, event_region='IN', source_key='tmdb-1', signals='{}')
             for row in (base, base, dict(base, tmdb_id=2, source_key='tmdb-2'), dict(base, event_region='US', source_key='tmdb-us')):
                 cur.execute(tmdb.UPSERT_SQL, row); cur.fetchone()
             cur.execute("UPDATE calendar_entries SET tmdb_id=NULL, media_type=NULL WHERE source_key='tmdb-1'")

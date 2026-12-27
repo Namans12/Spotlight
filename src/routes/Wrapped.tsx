@@ -146,7 +146,7 @@ export default function Wrapped() {
               onClick={copySummary}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-accent text-accent-foreground text-xs font-semibold hover:brightness-110 active:scale-95 transition-all"
             >
-              {copied ? <Check size={13} strokeWidth={3} /> : <Copy size={13} />}
+              {copied ? <Check size={16} /> : <Copy size={16} />}
               {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
@@ -174,7 +174,7 @@ function NotEnoughYet({ saved }: { saved: number }) {
       </p>
       <p className="text-sm text-muted-foreground leading-relaxed">
         This page is built from what you save and what you mark seen. The quickest way to fill it is the{' '}
-        <Eye size={13} className="inline align-text-bottom" /> on any poster - tap it for anything you have already
+        <Eye size={14} className="inline align-text-bottom" /> on any poster - tap it for anything you have already
         watched, no need to add it to a list first.
       </p>
       <div className="flex flex-wrap gap-2 pt-1">
@@ -188,7 +188,7 @@ function NotEnoughYet({ saved }: { saved: number }) {
           to="/list/watched"
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium hover:bg-card-hover active:scale-95 transition-all"
         >
-          <Eye size={12} /> What you have seen
+          <Eye size={16} /> What you have seen
         </Link>
       </div>
     </div>

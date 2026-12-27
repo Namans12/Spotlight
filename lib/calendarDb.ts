@@ -3,6 +3,8 @@ import type { CalendarEntryDTO } from "../shared/types/calendar.js";
 import { classifyPlatform, isKnownStreamer, mediaTypeFromEntryType, normalizePlatforms, splitPlatformField } from "../shared/platforms.js";
 import { reviewedCalendarEntry, reviewedTmdbReviewAfterEvidence } from "./calendarReconciliation.js";
 import { reviewFreshness } from "../shared/calendarFreshness.js";
+import { isWithheld } from "./calendarGuard.js";
+import { isGlobalAirDate, prominenceOf, readSignals } from "./calendarSignals.js";
 import { dateHasMoved, hideRepeatedListings, type MovedListing } from "./calendarRepeats.js";
 import { hasUnverifiedEditorialTmdbIdentity, reviewedEditorialDateConflict, reviewedEditorialTmdbIdentity } from "./calendarIdentity.js";
 
@@ -32,10 +34,11 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     -- Titles TMDB has given more than one date, in any month.
     WITH redated AS (
       SELECT tmdb_id, media_type, evidence->>'date_source' AS date_source, evidence->>'region' AS region,
+        evidence->>'season_number' AS season,
         jsonb_agg(jsonb_build_object('releaseDate', release_date::text, 'observedAt', evidence->>'observed_at', 'createdAt', created_at)) AS dates
       FROM calendar_entries
       WHERE origin = 'tmdb_upcoming' AND tmdb_id IS NOT NULL AND evidence IS NOT NULL
-      GROUP BY 1, 2, 3, 4
+      GROUP BY 1, 2, 3, 4, 5
       HAVING count(DISTINCT release_date) > 1
     )
     SELECT id, origin, release_date::text AS release_date, title, language, entry_type, platform_or_distributor,
@@ -47,6 +50,7 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
         WHERE redated.tmdb_id = calendar_entries.tmdb_id AND redated.media_type = calendar_entries.media_type
           AND redated.date_source = calendar_entries.evidence->>'date_source'
           AND redated.region IS NOT DISTINCT FROM calendar_entries.evidence->>'region'
+          AND redated.season IS NOT DISTINCT FROM calendar_entries.evidence->>'season_number'
       ) END AS recorded_dates
     FROM calendar_entries
     WHERE date_trunc('month', release_date::timestamp) = date_trunc('month', ${monthStart}::date)
@@ -57,7 +61,7 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
            (media_type = 'movie' AND tmdb_id IS NOT NULL AND evidence->>'source_url' = 'https://www.themoviedb.org/movie/' || tmdb_id::text
              AND evidence->>'region' = ${region} AND evidence->>'date_source' = 'tmdb_regional_theatrical') OR
            (media_type = 'tv' AND tmdb_id IS NOT NULL AND evidence->>'source_url' = 'https://www.themoviedb.org/tv/' || tmdb_id::text
-             AND evidence->>'date_source' = 'tmdb_global_first_air' AND evidence->>'region' IS NULL))
+             AND evidence->>'date_source' IN ('tmdb_global_first_air','tmdb_global_season_air') AND evidence->>'region' IS NULL))
     ORDER BY release_date, id
   `;
 
@@ -73,7 +77,7 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     }
     // Preserve distinct review annotations instead of silently dropping one.
     if ((existing.dateConflict && entry.dateConflict && JSON.stringify(existing.dateConflict) !== JSON.stringify(entry.dateConflict)) ||
-        (existing.seasonPremiere && entry.seasonPremiere && JSON.stringify(existing.seasonPremiere) !== JSON.stringify(entry.seasonPremiere))) {
+        (existing.seasonPremiere && entry.seasonPremiere && existing.seasonPremiere.season !== entry.seasonPremiere.season)) {
       entries.push(entry);
       return;
     }
@@ -93,6 +97,10 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     }
     existing.dateConflict ??= entry.dateConflict;
     existing.seasonPremiere ??= entry.seasonPremiere;
+    if (entry.prominence === 'main' || existing.prominence == null) existing.prominence = entry.prominence ?? existing.prominence;
+    if (!existing.cast?.length) existing.cast = entry.cast;
+    if (!existing.networks?.length) existing.networks = entry.networks;
+    if (!existing.listedIn?.length) existing.listedIn = entry.listedIn;
     if (entry.reviewFreshness === 'stale' || (entry.reviewFreshness === 'unknown' && existing.reviewFreshness !== 'stale') || !existing.reviewFreshness)
       existing.reviewFreshness = entry.reviewFreshness ?? existing.reviewFreshness;
     // The same event may occur in multiple digest sections. Preserve all
@@ -122,7 +130,10 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
   }
   const seenEditorialObservations = new Set<string>();
   const moved: MovedListing[] = [];
+  const judged = new Set(calendarRows.filter((row) => readSignals(row.evidence)).map((row) => row.media_type));
   for (const row of calendarRows) {
+    const signals = readSignals(row.evidence);
+    if (isWithheld(row.title, row.media_type, row.tmdb_id == null ? null : Number(row.tmdb_id), Boolean(signals?.imdb && signals.company))) continue;
     // Copies from the same Wikipedia observation are not separate releases.
     // Ignore only storage metadata and the unsupported legacy theatrical flag;
     // never merge based only on a title/date or unknown region.
@@ -138,6 +149,8 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     // The SQL includes unverified TMDB candidates so exact manual reviews can
     // be applied. Never expose the rest merely because they were fetched.
     if (row.origin === 'tmdb_upcoming' && row.evidence == null && !review) continue;
+    // TMDB deleted the listing, which was this row's only source.
+    if (row.origin === 'tmdb_upcoming' && row.evidence?.tmdb_missing_since && !review) continue;
     // A reviewed date stays for its reviewer to settle.
     if (!review && dateHasMoved(String(row.release_date), row.evidence?.observed_at, row.recorded_dates)) {
       moved.push({ title: row.title, language: row.language, releaseDate: String(row.release_date) });
@@ -154,7 +167,10 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     const suppressTitleLink = identityUnverified || (review != null && 'suppressTitleLink' in review && review.suppressTitleLink);
     const matchingTmdbEvidence = !identityUnverified && !(identityReview && 'identityOnly' in identityReview && identityReview.identityOnly) && row.tmdb_id != null && (row.media_type === 'movie' || row.media_type === 'tv') &&
       row.evidence?.source_url === `https://www.themoviedb.org/${row.media_type}/${row.tmdb_id}`;
-    const globalPremiere = matchingTmdbEvidence && row.evidence?.date_source === 'tmdb_global_first_air' && !row.event_region && row.media_type === 'tv';
+    const globalPremiere = matchingTmdbEvidence && isGlobalAirDate(row.evidence?.date_source) && !row.event_region && row.media_type === 'tv';
+    const airedSeason = globalPremiere && row.evidence.date_source === 'tmdb_global_season_air' && Number.isInteger(row.evidence.season_number)
+      ? { season: row.evidence.season_number, coverage: 'First airs anywhere', source: 'TMDB', sourceUrl: row.source_url,
+          checkedAt: String(row.evidence.observed_at ?? '').slice(0, 10) } : null;
     const regionalEvidence = matchingTmdbEvidence && row.media_type === 'movie' && row.event_region &&
       row.evidence?.date_source === 'tmdb_regional_theatrical';
     // Unverified editorial and legacy ticketing rows may not establish the
@@ -178,7 +194,9 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
       observedAt: regionalEvidence || globalPremiere ? row.evidence?.observed_at ?? null : review?.type === 'regional' ? review.checkedAt : null, availabilityTypes: null,
       evidenceStatus: globalPremiere ? "global" : regionalEvidence || review?.type === 'regional' ? "regional" : "unverified",
       reviewFreshness: review ? reviewFreshness(review.checkedAt) : identityReview ? reviewFreshness(identityReview.checkedAt) : identityDateConflict ? reviewFreshness(identityDateConflict.checkedAt) : null,
-      seasonPremiere: review?.type === 'season' ? review : null,
+      seasonPremiere: review?.type === 'season' ? review : airedSeason,
+      prominence: prominenceOf(row, signals, Boolean(review || identityReview || identityDateConflict), judged.has(row.media_type)),
+      cast: signals?.cast, networks: signals?.networks, listedIn: signals?.listed_in_india,
       dateCorroboration: review?.type === 'corroboration' || review?.type === 'event' || review?.type === 'regional' ? review :
         review && 'additionalCorroboration' in review ? review.additionalCorroboration : identityReview,
       dateConflict: review?.type === 'conflict' ? review : identityDateConflict });

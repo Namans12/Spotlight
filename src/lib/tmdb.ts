@@ -15,6 +15,8 @@ interface ProxyResult {
   releaseDate: string;
   voteAverage: number;
   originalLanguage: string;
+  genreIds?: number[];
+  voteCount?: number;
 }
 
 function toMovie(r: ProxyResult): Movie {
@@ -28,6 +30,8 @@ function toMovie(r: ProxyResult): Movie {
     mediaType: r.mediaType,
     voteAverage: r.voteAverage,
     originalLanguage: r.originalLanguage,
+    ...(r.genreIds && { genreIds: r.genreIds }),
+    ...(r.voteCount !== undefined && { voteCount: r.voteCount }),
   };
 }
 
@@ -45,14 +49,6 @@ export async function searchMovies(query: string): Promise<Movie[]> {
 
 export async function getTrending(): Promise<Movie[]> {
   return fetchProxy('/api/tmdb/trending');
-}
-
-export async function getPopularMovies(): Promise<Movie[]> {
-  return fetchProxy('/api/tmdb/popular-movies');
-}
-
-export async function getPopularTV(): Promise<Movie[]> {
-  return fetchProxy('/api/tmdb/popular-tv');
 }
 
 export type MediaType = 'movie' | 'tv';
@@ -108,14 +104,19 @@ export async function getPerson(id: number): Promise<Person> {
   return fetchJson(`/api/tmdb/person?id=${id}`);
 }
 
+/** Well-regarded titles watchable in India: Indian ones, or from anywhere. */
+export type DiscoverLane = 'indian' | 'global';
+
 export async function discover(
   type: MediaType,
-  opts: { genres?: string; cast?: string; crew?: string; page?: number; language?: string; releasedOnly?: boolean },
+  opts: { genres?: string; cast?: string; crew?: string; page?: number; language?: string; releasedOnly?: boolean; lane?: DiscoverLane; offers?: 'stream' | 'any' },
 ): Promise<Movie[]> {
   const qs = new URLSearchParams({ type });
   if (opts.page) qs.set('page', String(opts.page));
   if (opts.language) qs.set('language', opts.language);
   if (opts.releasedOnly) qs.set('releasedOnly', 'true');
+  if (opts.lane) qs.set('lane', opts.lane);
+  if (opts.offers) qs.set('offers', opts.offers);
   if (opts.genres) qs.set('genres', opts.genres);
   if (opts.cast) qs.set('cast', opts.cast);
   if (opts.crew) qs.set('crew', opts.crew);

@@ -34,7 +34,7 @@ export function BottomNav() {
                 )}
               >
                 <span className={cn('grid h-7 w-12 place-items-center rounded-full transition-colors', active && 'bg-accent/15')}>
-                  <Icon size={19} aria-hidden />
+                  <Icon size={20} aria-hidden />
                 </span>
                 {label}
               </NavLink>

@@ -179,7 +179,7 @@ export default function TitleConnections() {
   if (relationsQuery.isLoading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <Loader2 className="animate-spin text-accent" size={28} />
+        <Loader2 className="animate-spin text-accent" size={20} />
       </div>
     );
   }
@@ -199,7 +199,7 @@ export default function TitleConnections() {
           disabled={relationsQuery.isFetching}
           className="inline-flex items-center gap-2 rounded-full border border-border px-5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary disabled:opacity-60"
         >
-          {relationsQuery.isFetching && <Loader2 size={13} className="animate-spin" />}
+          {relationsQuery.isFetching && <Loader2 size={16} className="animate-spin" />}
           Try again
         </button>
       </div>
@@ -297,12 +297,12 @@ export default function TitleConnections() {
           onClick={goBack}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
-          <ArrowLeft size={14} className="shrink-0" /> {originTitle ?? 'Back'}
+          <ArrowLeft size={16} className="shrink-0" /> {originTitle ?? 'Back'}
         </button>
 
         <div>
           <div className="flex items-baseline gap-2">
-            <span className="text-accent">{hasMustChain ? <ListOrdered size={16} /> : <Popcorn size={16} />}</span>
+            <span className="text-accent">{hasMustChain ? <ListOrdered size={20} /> : <Popcorn size={20} />}</span>
             <h1 className="font-display text-xl font-bold leading-none text-foreground sm:text-2xl">
               {hasMustChain ? 'Watch order' : 'Connections'}
             </h1>

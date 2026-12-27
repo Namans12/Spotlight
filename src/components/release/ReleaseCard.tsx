@@ -62,7 +62,7 @@ export function ReleaseCard({
           className="w-full h-full object-cover"
           fallback={
             <div className="no-poster-stripes w-full h-full rounded-lg border border-dashed border-muted-foreground/40 flex items-center justify-center text-muted-foreground">
-              <ImageOff size={18} className="shrink-0" />
+              <ImageOff size={20} className="shrink-0" />
             </div>
           }
         />
@@ -86,16 +86,18 @@ export function ReleaseCard({
           )}
           {item.rating != null && item.rating > 0 && (
             <span className="inline-flex items-center gap-0.5 text-[11px] text-gold leading-none">
-              <Star size={10} fill="currentColor" className="shrink-0" />
+              <Star size={12} fill="currentColor" className="shrink-0" />
               {item.rating.toFixed(1)}
             </span>
+          )}
+          {item.evidence && (
+            <ReleaseEvidence title={item.title} evidence={item.evidence} providers={item.providers ?? []} className="-mx-3 -my-4" />
           )}
         </div>
         {providerLabel && <p className="text-[11px] text-accent font-medium">{providerLabel}</p>}
         {offers !== undefined && <p className="text-[11px] text-muted-foreground">{offers?.length
           ? offers.map(offer => `${offer.provider} (${offer.type === 'ads' ? 'with ads' : offer.type})`).join(' · ')
           : 'Availability unknown'}</p>}
-        {item.evidence && <ReleaseEvidence evidence={item.evidence} providers={item.providers ?? []} />}
         {!compact && item.overview && (
           <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2 leading-relaxed">{item.overview}</p>
         )}
@@ -105,45 +107,45 @@ export function ReleaseCard({
             {onAddToWatchlist && (
               <ActionButton
                 onClick={onAddToWatchlist}
-                icon={<Plus size={11} strokeWidth={2.5} className="shrink-0" />}
+                icon={<Plus size={16} className="shrink-0" />}
                 label="Watchlist"
-                className="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-accent/15 text-accent text-[11px] font-semibold leading-none hover:bg-accent/25 active:scale-95"
-                successClassName="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-watched/20 text-watched text-[11px] font-semibold leading-none"
+                className="inline-flex items-center justify-center gap-1.5 px-2 h-10 sm:px-2.5 sm:h-control rounded-lg bg-accent/15 text-accent text-[11px] font-semibold leading-none hover:bg-accent/25 active:scale-95"
+                successClassName="inline-flex items-center justify-center gap-1.5 px-2 h-10 sm:px-2.5 sm:h-control rounded-lg bg-watched/20 text-watched text-[11px] font-semibold leading-none"
               />
             )}
             {onAddToWatchLater && (
               <ActionButton
                 onClick={onAddToWatchLater}
-                icon={<Clock size={11} className="shrink-0" />}
+                icon={<Clock size={16} className="shrink-0" />}
                 label="Later"
-                className="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-secondary text-secondary-foreground text-[11px] font-medium leading-none hover:bg-card-hover active:scale-95"
-                successClassName="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-watched/20 text-watched text-[11px] font-medium leading-none"
+                className="inline-flex items-center justify-center gap-1.5 px-2 h-10 sm:px-2.5 sm:h-control rounded-lg bg-secondary text-secondary-foreground text-[11px] font-medium leading-none hover:bg-card-hover active:scale-95"
+                successClassName="inline-flex items-center justify-center gap-1.5 px-2 h-10 sm:px-2.5 sm:h-control rounded-lg bg-watched/20 text-watched text-[11px] font-medium leading-none"
               />
             )}
             {onMarkWatched && (
               <ActionButton
                 onClick={onMarkWatched}
-                icon={<Eye size={11} className="shrink-0" />}
-                label="Watched"
-                className="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-watched/15 text-watched text-[11px] font-semibold leading-none hover:bg-watched/25 active:scale-95"
-                successClassName="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-watched/20 text-watched text-[11px] font-semibold leading-none"
+                icon={<Eye size={16} className="shrink-0" />}
+                label="Mark watched"
+                className="inline-flex items-center justify-center gap-1.5 px-2 h-10 sm:px-2.5 sm:h-control rounded-lg bg-secondary text-secondary-foreground text-[11px] font-medium leading-none hover:bg-card-hover active:scale-95"
+                successClassName="inline-flex items-center justify-center gap-1.5 px-2 h-10 sm:px-2.5 sm:h-control rounded-lg bg-watched/20 text-watched text-[11px] font-semibold leading-none"
               />
             )}
             {extraActions}
             {onAddToList && (
               <button
                 onClick={onAddToList}
-                className="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-secondary text-secondary-foreground text-[11px] font-medium leading-none hover:bg-card-hover active:scale-95 transition-all"
+                className="inline-flex items-center justify-center gap-1.5 px-2 h-10 sm:px-2.5 sm:h-control rounded-lg bg-secondary text-secondary-foreground text-[11px] font-medium leading-none hover:bg-card-hover active:scale-95 transition-all"
               >
-                <Plus size={11} className="shrink-0" /> List
+                <Plus size={16} className="shrink-0" /> List
               </button>
             )}
             {onRemove && (
               <button
                 onClick={onRemove}
-                className="inline-flex items-center justify-center gap-1 px-2.5 min-h-8 sm:min-h-7 py-1 rounded-lg bg-danger/10 text-danger text-[11px] font-medium leading-none hover:bg-danger/20 active:scale-95 transition-all"
+                className="inline-flex items-center justify-center gap-1.5 px-2 h-10 sm:px-2.5 sm:h-control rounded-lg bg-danger/10 text-danger text-[11px] font-medium leading-none hover:bg-danger/20 active:scale-95 transition-all"
               >
-                <X size={11} className="shrink-0" /> Remove
+                <X size={16} className="shrink-0" /> Remove
               </button>
             )}
           </div>

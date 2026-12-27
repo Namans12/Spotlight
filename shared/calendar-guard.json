@@ -1,0 +1,11 @@
+{
+  "_comment": "Listings the calendar must never show. Read by lib_py/calendar_guard.py (write path) and lib/calendarGuard.ts (read path). TMDB is crowd-sourced: invented films that insult a real person, and support-scam adverts posing as shows, do get in. This repository is public, so record an abusive entry by id only and never copy its title here.",
+  "blocked": {
+    "movie": [1721244],
+    "tv": []
+  },
+  "_abusiveWordsComment": "Whole words, never substrings. Words that are also ordinary names or real titles are left out. A film with both an IMDb id and a production company is let through, because one of these is also a given name.",
+  "abusiveWords": ["randi", "raand", "chutiya", "bhosdike", "bhosadike", "madarchod", "behenchod", "bhenchod", "रंडी", "रण्डी", "चूतिया", "भोसड़ीके", "मादरचोद", "बहनचोद"],
+  "spamMarks": ["((", "[[", "{{", "【"],
+  "spamPhrases": ["customer service number", "customer support number", "customer care number", "support number", "helpline number", "phone number", "toll free", "refund number", "how do i withdraw", "how to withdraw", "login problem"]
+}

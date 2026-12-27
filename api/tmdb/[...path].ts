@@ -13,6 +13,8 @@ import {
   tmdbWatchProvidersBatch,
   tmdbRecommendationBuckets,
   MAX_PROVIDER_BATCH_KEYS,
+  DISCOVER_LANES,
+  LANE_OFFERS,
   type ProviderKey,
 } from "../../lib/tmdbProxy.js";
 import { scoreCandidates } from "../../lib/recommendations.js";
@@ -177,8 +179,19 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           res.end(JSON.stringify({ error: "type (movie|tv) is required" }));
           return;
         }
+        const laneParam = url.searchParams.get("lane");
+        const offersParam = url.searchParams.get("offers");
+        const lane = DISCOVER_LANES.find((name) => name === laneParam);
+        const offers = LANE_OFFERS.find((name) => name === offersParam);
+        if ((laneParam !== null && !lane) || (offersParam !== null && !offers)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: "lane must be indian or global, and offers stream or any" }));
+          return;
+        }
         body = await tmdbDiscover({
           mediaType: type,
+          lane,
+          offers,
           genres: url.searchParams.get("genres") ?? undefined,
           page: Math.max(1, Math.min(50, Number(url.searchParams.get("page")) || 1)),
           language: url.searchParams.get("language") ?? undefined,

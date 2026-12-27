@@ -170,9 +170,10 @@ it('opens "Release details" on a card without leaving the page', async () => {
       <PosterCard linkTo="/title/movie/1" item={{ id: 1, title: 'X', mediaType: 'movie', releaseDate: '', evidence: {} }} />
     </MemoryRouter>,
   );
-  await user.click(screen.getByText('Release details'));
-  expect(screen.getByRole('group')).toHaveAttribute('open');
+  await user.click(screen.getByRole('button', { name: 'Release details for X' }));
+  await user.click(await screen.findByText('Availability unknown'));
   expect(screen.getByText('at /')).toBeInTheDocument();
   // Nothing interactive may sit inside the card's link.
+  await user.keyboard('{Escape}');
   expect(screen.getByRole('link', { name: 'X' }).querySelector('button, summary')).toBeNull();
 });

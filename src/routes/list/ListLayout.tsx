@@ -13,10 +13,10 @@ import { List, Clock, Eye, FolderOpen } from 'lucide-react';
 /** Same four destinations as the sidebar's Library group, mirrored here as a
  *  tab row so switching lists doesn't mean travelling to the rail and back. */
 const SUB_TABS = [
-  { to: '/list/watchlist', label: 'Watchlist', icon: <List size={13} />, key: 'watchlist' as const },
-  { to: '/list/later', label: 'Later', icon: <Clock size={13} />, key: 'watchLater' as const },
-  { to: '/list/watched', label: 'Watched', icon: <Eye size={13} />, key: 'watched' as const },
-  { to: '/list/lists', label: 'Lists', icon: <FolderOpen size={13} />, key: 'customLists' as const },
+  { to: '/list/watchlist', label: 'Watchlist', icon: <List size={16} />, key: 'watchlist' as const },
+  { to: '/list/later', label: 'Later', icon: <Clock size={16} />, key: 'watchLater' as const },
+  { to: '/list/watched', label: 'Watched', icon: <Eye size={16} />, key: 'watched' as const },
+  { to: '/list/lists', label: 'Lists', icon: <FolderOpen size={16} />, key: 'customLists' as const },
 ];
 
 export default function ListLayout() {

@@ -129,7 +129,7 @@ export function FilterSelect(props: FilterSelectProps) {
           {icon && <span className="shrink-0">{icon}</span>}
           <span className="max-w-[10rem] truncate">{triggerLabel}</span>
           <ChevronDown
-            size={13}
+            size={14}
             className={cn('shrink-0 opacity-60 transition-transform duration-200', open && 'rotate-180')}
           />
         </PopoverTrigger>
@@ -141,7 +141,7 @@ export function FilterSelect(props: FilterSelectProps) {
             aria-label={`Clear ${label.toLowerCase()} filter`}
             className="grid h-full w-7 place-items-center rounded-r-lg border-l border-accent/25 text-accent/70 hover:text-accent active:!scale-100"
           >
-            <X size={12} strokeWidth={2.5} />
+            <X size={16} />
           </button>
         )}
       </div>
@@ -194,7 +194,7 @@ function OptionRow({ label, selected, onSelect }: { label: string; selected: boo
         selected ? 'bg-accent/12 text-accent' : 'text-secondary-foreground hover:bg-secondary hover:text-foreground',
       )}
     >
-      <Check size={13} className={cn('shrink-0', selected ? 'opacity-100' : 'opacity-0')} />
+      <Check size={14} className={cn('shrink-0', selected ? 'opacity-100' : 'opacity-0')} />
       <span className="truncate">{label}</span>
     </button>
   );

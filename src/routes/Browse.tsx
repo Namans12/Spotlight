@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { getTrending, getPopularMovies, getPopularTV } from '@/lib/tmdb';
+import { discover, getTrending, type DiscoverLane, type MediaType } from '@/lib/tmdb';
+import { isIndianLanguage } from '@/lib/genres';
 import { tmdbBackdrop } from '@/lib/tmdbImage';
 import { ActionButton } from '@/components/watchlist/ActionButton';
 import { PosterCard } from '@/components/release/PosterCard';
@@ -19,7 +20,7 @@ import { TrendingUp, Film, Tv, Flame, Loader2, RefreshCw, Check, Plus, Clock, Sp
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Refetching these three TMDB lists is usually near-instant (often <50ms,
+/** Refetching these TMDB lists is usually near-instant (often <50ms,
  *  since the proxy or TMDB itself serves a warm response), which reads as
  *  "nothing happened" when a real person clicks it. Floor the spin at this
  *  long so the feedback is always visible regardless of how fast it actually
@@ -34,6 +35,17 @@ const DONE_HOLD_MS = 1100;
  *  reporting done a little early. */
 const REFRESH_TIMEOUT_MS = 6000;
 
+const POPULAR_ROWS: { title: string; type: MediaType; lane: DiscoverLane }[] = [
+  { title: 'Popular Indian films', type: 'movie', lane: 'indian' },
+  { title: 'Popular Indian shows', type: 'tv', lane: 'indian' },
+  { title: 'Popular films worldwide', type: 'movie', lane: 'global' },
+  { title: 'Popular shows worldwide', type: 'tv', lane: 'global' },
+];
+const ROW_LENGTH = 15;
+/** Trending on very few votes is a spike, not a title many people know.
+ *  Indian titles gather votes slowly, so they are exempt. */
+const MIN_TRENDING_VOTES = 50;
+
 type RefreshState = 'idle' | 'spinning' | 'done';
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | 'timeout'> {
@@ -46,21 +58,26 @@ export default function Browse() {
   const suggestionsQuery = useSuggestions();
 
   const trendingQuery = useQuery({ queryKey: ['tmdb', 'trending'], queryFn: getTrending, staleTime: 5 * 60_000 });
-  const popularMoviesQuery = useQuery({ queryKey: ['tmdb', 'popular-movies'], queryFn: getPopularMovies, staleTime: 5 * 60_000 });
-  const popularTVQuery = useQuery({ queryKey: ['tmdb', 'popular-tv'], queryFn: getPopularTV, staleTime: 5 * 60_000 });
+  const popularQueries = useQueries({
+    queries: POPULAR_ROWS.map(({ type, lane }) => ({
+      queryKey: ['tmdb', 'popular-lane', type, lane], queryFn: () => discover(type, { lane }), staleTime: 5 * 60_000,
+    })),
+  });
 
-  const loading = trendingQuery.isLoading || popularMoviesQuery.isLoading || popularTVQuery.isLoading;
+  const loading = trendingQuery.isLoading || popularQueries.some((query) => query.isLoading);
   const [refreshState, setRefreshState] = useState<RefreshState>('idle');
 
-  // The topbar scope filters the mixed rows and hides the two rows that are
+  // The topbar scope filters the mixed rows and hides the rows that are
   // entirely the other media type, so picking "Movies" doesn't leave a full
   // shelf of TV shows underneath.
   const inScope = <T extends { mediaType: string }>(items: T[]) =>
     mediaType === 'all' ? items : items.filter((m) => m.mediaType === mediaType);
 
-  const trending = inScope(trendingQuery.data ?? []);
-  const popularMovies = mediaType === 'tv' ? [] : (popularMoviesQuery.data ?? []);
-  const popularTV = mediaType === 'movie' ? [] : (popularTVQuery.data ?? []);
+  const trending = inScope(trendingQuery.data ?? [])
+    .filter((m) => m.voteCount === undefined || m.voteCount >= MIN_TRENDING_VOTES || isIndianLanguage(m.originalLanguage));
+  const popularRows = POPULAR_ROWS.map((row, index) => ({ ...row, items: (popularQueries[index].data ?? []).slice(0, ROW_LENGTH) }))
+    .filter((row) => row.items.length > 0 && (mediaType === 'all' || row.type === mediaType));
+  const popular = popularRows.flatMap((row) => row.items);
   const heroMovie = trending.find((m) => m.backdropPath) || trending[0];
   // Full width of the content column (sidebar-adjacent, not the viewport) —
   // 700 lands the 1x bucket on w780 rather than the flat w1280 this used to
@@ -68,21 +85,20 @@ export default function Browse() {
   const heroBackdrop = heroMovie?.backdropPath
     ? tmdbBackdrop(`https://image.tmdb.org/t/p/w1280${heroMovie.backdropPath}`, 700)
     : undefined;
-  const seasonsFor = useSeasons([...trending, ...popularMovies, ...popularTV]);
+  const seasonsFor = useSeasons([...trending, ...popular]);
 
   const suggestions = (suggestionsQuery.data ?? [])
     .map((row) => ({ ...row, items: inScope(row.items) }))
     .filter((row) => row.items.length > 0);
 
   // One shared lookup over everything this page renders -- trending, both
-  // popular rails, and every "For You" strip -- rather than each PosterRow
+  // popular rows, and every "For You" strip -- rather than each PosterRow
   // firing its own providers-batch request. Unlike ratings/seasons (DB-cache
   // reads), a provider lookup is a live TMDB fan-out per key, so N rows used
   // to mean N requests; passing this down turns it back into one.
   const providersFor = useProviders([
     ...trending,
-    ...popularMovies,
-    ...popularTV,
+    ...popular,
     ...suggestions.flatMap((row) => row.items),
   ]);
 
@@ -92,7 +108,7 @@ export default function Browse() {
     const startedAt = Date.now();
 
     const outcome = await withTimeout(
-      Promise.allSettled([trendingQuery.refetch(), popularMoviesQuery.refetch(), popularTVQuery.refetch()]),
+      Promise.allSettled([trendingQuery.refetch(), ...popularQueries.map((query) => query.refetch())]),
       REFRESH_TIMEOUT_MS,
     );
 
@@ -129,10 +145,9 @@ export default function Browse() {
   }
 
   const nothingInScope =
-    suggestions.length === 0 && trending.length === 0 && popularMovies.length === 0 && popularTV.length === 0;
+    suggestions.length === 0 && trending.length === 0 && popularRows.length === 0;
   const catalogueError = trendingQuery.isError ||
-    (mediaType !== 'tv' && popularMoviesQuery.isError) ||
-    (mediaType !== 'movie' && popularTVQuery.isError);
+    POPULAR_ROWS.some((row, index) => (mediaType === 'all' || row.type === mediaType) && popularQueries[index].isError);
 
   return (
     <div className="space-y-8 animate-[fade-in_0.3s_ease-out]">
@@ -249,14 +264,14 @@ export default function Browse() {
         </section>
       )}
 
-      {popularMovies.length > 0 && (
-        <section>
+      {popularRows.map((row) => (
+        <section key={row.title}>
           <div className="flex items-center gap-2 mb-3">
-            <Film size={16} className="text-accent shrink-0" />
-            <h3 className="font-display text-lg font-semibold text-foreground leading-none">Popular Movies</h3>
+            {row.type === 'tv' ? <Tv size={16} className="text-accent shrink-0" /> : <Film size={16} className="text-accent shrink-0" />}
+            <h3 className="font-display text-lg font-semibold text-foreground leading-none">{row.title}</h3>
           </div>
-          <ScrollStrip arrows label="Popular Movies" className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
-            {popularMovies.map((movie) => (
+          <ScrollStrip arrows label={row.title} className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
+            {row.items.map((movie) => (
               <PosterCard
                 key={`${movie.mediaType}-${movie.id}`}
                 item={fromMovie(movie)}
@@ -272,37 +287,12 @@ export default function Browse() {
             ))}
           </ScrollStrip>
         </section>
-      )}
+      ))}
 
       {nothingInScope && !catalogueError && (
         <p className="py-20 text-center text-sm text-muted-foreground">
           Nothing here for this media type - switch back to All in the topbar.
         </p>
-      )}
-
-      {popularTV.length > 0 && (
-        <section>
-          <div className="flex items-center gap-2 mb-3">
-            <Tv size={16} className="text-accent shrink-0" />
-            <h3 className="font-display text-lg font-semibold text-foreground leading-none">Popular TV Shows</h3>
-          </div>
-          <ScrollStrip arrows label="Popular TV Shows" className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
-            {popularTV.map((movie) => (
-              <PosterCard
-                key={`${movie.mediaType}-${movie.id}`}
-                item={fromMovie(movie)}
-                linkTo={`/title/${movie.mediaType}/${movie.id}`}
-                seasons={seasonsFor(movie.mediaType, movie.id)}
-                providers={providersFor(movie.mediaType, movie.id)}
-                className="flex-shrink-0 w-[140px] sm:w-[150px]"
-                onAddToWatchlist={() => wl.addToWatchlist(movie)}
-                onAddToWatchLater={() => wl.addToWatchLater(movie)}
-                onToggleWatched={() => wl.toggleWatched(movie)}
-                watched={wl.isWatched(movie.mediaType, movie.id)}
-              />
-            ))}
-          </ScrollStrip>
-        </section>
       )}
     </div>
   );

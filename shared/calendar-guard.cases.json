@@ -1,0 +1,20 @@
+{
+  "_comment": "Shared by tests/test_calendar_guard.py and lib/calendarGuard.test.ts, so the two halves cannot drift apart. Every title here is made up.",
+  "cases": [
+    { "name": "blocked by id", "title": "Any Title", "mediaType": "movie", "tmdbId": 1721244, "established": true, "withheld": true },
+    { "name": "the same id as a show", "title": "Any Title", "mediaType": "tv", "tmdbId": 1721244, "established": false, "withheld": false },
+    { "name": "slur as a word", "title": "Example Chutiya", "mediaType": "movie", "tmdbId": 5, "established": false, "withheld": true },
+    { "name": "slur in Devanagari", "title": "उदाहरण चूतिया", "mediaType": "movie", "tmdbId": 5, "established": false, "withheld": true },
+    { "name": "slur with full-width letters", "title": "Ｃｈｕｔｉｙａ", "mediaType": "movie", "tmdbId": 5, "established": false, "withheld": true },
+    { "name": "same word in an established film", "title": "Randi's Garden", "mediaType": "movie", "tmdbId": 5, "established": true, "withheld": false },
+    { "name": "slur inside a longer word", "title": "Brandishing", "mediaType": "movie", "tmdbId": 5, "established": false, "withheld": false },
+    { "name": "phone number", "title": "Help +1-(888)-555-0100 Now", "mediaType": "tv", "tmdbId": 5, "established": false, "withheld": true },
+    { "name": "support phrase", "title": "Example Wallet Customer Service Number", "mediaType": "tv", "tmdbId": 5, "established": false, "withheld": true },
+    { "name": "advert brackets", "title": "Refund ((24/7)) Desk", "mediaType": "tv", "tmdbId": 5, "established": false, "withheld": true },
+    { "name": "established advert is still an advert", "title": "Toll Free Refund", "mediaType": "movie", "tmdbId": 5, "established": true, "withheld": true },
+    { "name": "year and number in a real title", "title": "1899: Part 2 (2027)", "mediaType": "tv", "tmdbId": 5, "established": false, "withheld": false },
+    { "name": "single brackets", "title": "Birds [Extended]", "mediaType": "movie", "tmdbId": 5, "established": false, "withheld": false },
+    { "name": "blunt but real title words", "title": "Kaminey Bastard Kutte", "mediaType": "movie", "tmdbId": 5, "established": false, "withheld": false },
+    { "name": "no title or id", "title": null, "mediaType": null, "tmdbId": null, "established": false, "withheld": false }
+  ]
+}

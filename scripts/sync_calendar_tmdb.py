@@ -47,7 +47,11 @@ sys.path.insert(0, str(ROOT))
 import psycopg  # noqa: E402
 import requests  # noqa: E402
 
+from psycopg.types.json import Jsonb  # noqa: E402
+
+from lib_py.calendar_guard import is_withheld
 from lib_py.event_identity import source_record_key
+from lib_py.notability import assign_ranks, film_is_notable
 from lib_relations import TmdbUnavailable, load_local_env, rate_limit_gap, tmdb_get  # noqa: E402
 
 REQUEST_GAP_SECONDS = 0.15
@@ -74,7 +78,7 @@ VALUES (%(release_date)s, %(title)s, %(language)s, %(entry_type)s, %(is_theatric
         %(tmdb_id)s, %(media_type)s, %(poster_url)s, %(origin_region)s, %(origin_release_date)s,
         jsonb_build_object('region', %(event_region)s::text, 'date_source', 'tmdb_regional_theatrical',
                            'observed_at', now(), 'date_precision', 'day', 'event_kind', 'theatrical',
-                           'source_url', %(source_url)s::text), %(source_key)s)
+                           'source_url', %(source_url)s::text, 'signals', %(signals)s::jsonb), %(source_key)s)
 ON CONFLICT (origin, source_key) DO UPDATE SET
     -- Only refresh the same verified source event; never restore a cleared identity.
     poster_url              = COALESCE(calendar_entries.poster_url, EXCLUDED.poster_url),
@@ -185,9 +189,24 @@ def tv_networks(session, tmdb_key, tmdb_id: int) -> str | None:
     return " / ".join(names) if names else None
 
 
+def film_signals(payload: dict) -> dict:
+    cast = (payload.get("credits") or {}).get("cast") or []
+    videos = (payload.get("videos") or {}).get("results") or []
+    return {
+        "popularity": payload.get("popularity") or 0,
+        "language": payload.get("original_language"),
+        "poster": bool(payload.get("poster_path")),
+        "company": bool(payload.get("production_companies")),
+        "imdb": bool(payload.get("imdb_id")),
+        "trailer": any(video.get("type") in ("Trailer", "Teaser") for video in videos),
+        "cast": [person["name"] for person in cast[:3] if person.get("name")],
+    }
+
+
 def theatrical_window(
     session, tmdb_key, tmdb_id: int, region: str, fallback_date: str | None,
     regional_dates: dict[int, set[str]] | None = None,
+    signals: dict[int, dict] | None = None,
 ) -> tuple[str | None, str | None, str | None]:
     """(release_date, origin_region, origin_release_date) for one movie.
 
@@ -213,12 +232,16 @@ def theatrical_window(
     date; a global discover date or foreign date is not a regional release.
 
     When `regional_dates` is given, every theatrical date TMDB lists for the
-    region is recorded there, keyed by film.
+    region is recorded there, keyed by film. `signals` likewise collects what
+    the same response says about how real and how prominent the film is.
     """
-    payload = tmdb_get(session, f"/movie/{tmdb_id}", tmdb_key, {"append_to_response": "release_dates"})
+    payload = tmdb_get(session, f"/movie/{tmdb_id}", tmdb_key, {"append_to_response": "release_dates,credits,videos"})
     rate_limit_gap(REQUEST_GAP_SECONDS)
     countries = (payload or {}).get("release_dates", {}).get("results", [])
     production_countries = (payload or {}).get("production_countries") or []
+
+    if payload and signals is not None:
+        signals[tmdb_id] = film_signals(payload)
 
     earliest_by_country: dict[str, str] = {}
     if payload and regional_dates is not None:
@@ -289,6 +312,8 @@ def main() -> int:
     seen_movie_ids: set[int] = set()
     seen_show_ids: set[int] = set()
     regional_dates: dict[int, set[str]] = {}
+    signals: dict[int, dict] = {}
+    withheld = 0
 
     try:
         for month_start, month_end in ranges:
@@ -315,19 +340,25 @@ def main() -> int:
             )
             print(f"  {month_start[:7]}: {len(films)} distinct theatrical candidates")
 
+            month_rows: list[dict] = []
             for film in films:
                 if film["id"] in seen_movie_ids:
                     continue
                 seen_movie_ids.add(film["id"])
                 release_date, origin_region, origin_release_date = theatrical_window(
-                    session, tmdb_key, film["id"], args.region, film.get("release_date"), regional_dates
+                    session, tmdb_key, film["id"], args.region, film.get("release_date"), regional_dates, signals
                 )
                 # Discover can return a title for a later regional re-release,
                 # while this lookup selects an earlier theatrical date. Do not
                 # write that earlier date into this month's upcoming results.
                 if not release_date or not month_start <= release_date <= month_end:
                     continue
-                rows.append(
+                film_facts = signals[film["id"]]
+                if is_withheld(film.get("title"), "movie", film["id"],
+                               established=film_facts["imdb"] and film_facts["company"]):
+                    withheld += 1
+                    continue
+                month_rows.append(
                     {
                         "release_date": release_date,
                         "title": film.get("title") or "Untitled",
@@ -346,8 +377,13 @@ def main() -> int:
                         "origin_release_date": origin_release_date,
                         "event_region": args.region,
                         "source_key": source_record_key(args.region, "movie", film["id"], "theatrical", release_date),
+                        "signals": film_facts,
                     }
                 )
+            assign_ranks([row["signals"] for row in month_rows])
+            for row in month_rows:
+                row["signals"]["notable"] = film_is_notable(row["signals"])
+            rows.extend(month_rows)
 
             # TMDB first_air_date is global and cannot establish a regional
             # television or streaming premiere. Do not write it as one.
@@ -356,9 +392,14 @@ def main() -> int:
         print("Nothing was written. Re-run when the network settles.", file=sys.stderr)
         return 1
 
+    if withheld:
+        print(f"{withheld} abusive or spam listing(s) withheld")
+
     if args.dry_run:
-        for row in rows[:20]:
-            print(f"  {row['release_date']}  {row['entry_type']:5}  {row['title'][:44]}")
+        for row in rows:
+            facts = row["signals"]
+            print(f"  {'LEADS  ' if facts['notable'] else 'smaller'} {row['release_date']} {row['language'] or '--'} "
+                  f"#{facts['month_rank']:<3} pop {facts['popularity']:<7.1f} {row['title'][:40]} — {', '.join(facts['cast'][:2]) or 'no cast listed'}")
         print(f"\nwould upsert {len(rows)} rows")
         return 0
 
@@ -366,7 +407,7 @@ def main() -> int:
     with psycopg.connect(dsn) as conn:
         with conn.cursor() as cur:
             for row in rows:
-                cur.execute(UPSERT_SQL, row)
+                cur.execute(UPSERT_SQL, {**row, "signals": Jsonb(row["signals"])})
                 result = cur.fetchone()
                 if result is None:
                     skipped += 1

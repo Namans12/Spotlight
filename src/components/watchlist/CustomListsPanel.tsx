@@ -43,13 +43,13 @@ export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemov
           className="flex-1 px-3.5 py-2.5 bg-card border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent/40 text-sm"
         />
         <button type="submit" className="inline-flex items-center justify-center gap-1.5 shrink-0 px-4 py-2.5 bg-accent text-accent-foreground rounded-xl hover:brightness-110 active:scale-95 transition-all text-sm font-semibold leading-none">
-          <Plus size={15} className="shrink-0" /> Create
+          <Plus size={16} className="shrink-0" /> Create
         </button>
       </form>
 
       {lists.length === 0 && (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-          <Sparkles size={40} className="mb-3 opacity-30 shrink-0" />
+          <Sparkles size={40} strokeWidth={1.5} className="mb-3 opacity-30 shrink-0" />
           <p className="text-sm font-medium">Create your first list</p>
           <p className="text-xs mt-1 opacity-60">Organize titles into themed collections</p>
         </div>
@@ -65,15 +65,15 @@ export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemov
                 <button
                   type="button"
                   aria-expanded={isOpen}
-                  className="flex-1 min-w-0 flex items-center gap-2.5 text-left"
+                  className="-my-2 min-h-10 flex-1 min-w-0 flex items-center gap-2.5 text-left"
                   onClick={() => setOpenListId(isOpen ? null : list.id)}
                 >
-                  <ChevronDown size={14} aria-hidden className={`text-muted-foreground shrink-0 transition-transform duration-200 ${isOpen ? '' : '-rotate-90'}`} />
+                  <ChevronDown size={16} aria-hidden className={`text-muted-foreground shrink-0 transition-transform duration-200 ${isOpen ? '' : '-rotate-90'}`} />
                   <span className="font-medium text-sm text-foreground leading-none">{list.name}</span>
                   <span className="inline-flex min-w-5 items-center justify-center text-[10px] text-muted-foreground bg-secondary px-1.5 py-0.5 rounded-md font-semibold leading-none">{items.length}</span>
                 </button>
-                <button type="button" aria-label={`Delete list ${list.name}`} onClick={() => setDeleting(list)} className="inline-flex items-center justify-center p-1.5 hover:bg-danger/10 rounded-lg text-muted-foreground hover:text-danger transition-colors">
-                  <Trash2 size={13} className="shrink-0" />
+                <button type="button" aria-label={`Delete list ${list.name}`} onClick={() => setDeleting(list)} className="-my-2 inline-flex size-10 shrink-0 items-center justify-center sm:size-control hover:bg-danger/10 rounded-lg text-muted-foreground hover:text-danger transition-colors">
+                  <Trash2 size={16} className="shrink-0" />
                 </button>
               </div>
               {isOpen && (

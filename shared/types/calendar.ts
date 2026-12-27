@@ -29,6 +29,14 @@ export interface CalendarEntryDTO {
   /** Other independent reviews of the same identified event. */
   additionalCorroborations?: { message: string; source: string; sourceUrl: string; checkedAt: string }[];
   dateConflict?: { message: string; source: string; sourceUrl: string; checkedAt: string } | null;
+  /** Whether this leads the page or sits behind "Show smaller releases".
+   *  Null until a sync has judged the month. */
+  prominence?: "main" | "minor" | null;
+  cast?: string[];
+  /** Original broadcasters. Not a claim about where it streams in India. */
+  networks?: string[];
+  /** Services listing the show's existing episodes in India today. */
+  listedIn?: string[];
   tmdbId: number | null;
   posterUrl: string | null;
   rating: number | null;

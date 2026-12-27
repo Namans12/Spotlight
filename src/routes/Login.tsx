@@ -83,7 +83,7 @@ export default function Login() {
 
   return (
     <div className="flex flex-col items-center justify-center py-20 max-w-sm mx-auto text-center">
-      <Sparkles size={32} className="mb-3 text-accent opacity-80" />
+      <Sparkles size={40} strokeWidth={1.5} className="mb-3 text-accent opacity-80" />
       <h1 className="font-display text-xl font-bold text-foreground">Sign in to Spotlight</h1>
       <p className="text-xs text-muted-foreground mt-1 mb-6">Your watchlist is private to your account and follows you to any device.</p>
 
@@ -100,7 +100,7 @@ export default function Login() {
           disabled={loginGuest.isPending}
           className="mt-4 inline-flex items-center gap-2 text-xs font-medium text-muted-foreground underline decoration-dotted underline-offset-4 transition-colors hover:text-foreground disabled:opacity-60"
         >
-          {loginGuest.isPending && <Loader2 size={12} className="animate-spin" />}
+          {loginGuest.isPending && <Loader2 size={16} className="animate-spin" />}
           Continue as guest (shared demo account, no sign-in)
         </button>
       )}
