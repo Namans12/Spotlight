@@ -109,7 +109,7 @@ export type DiscoverLane = 'indian' | 'global';
 
 export async function discover(
   type: MediaType,
-  opts: { genres?: string; cast?: string; crew?: string; page?: number; language?: string; releasedOnly?: boolean; lane?: DiscoverLane; offers?: 'stream' | 'any' },
+  opts: { genres?: string; cast?: string; crew?: string; page?: number; language?: string; releasedOnly?: boolean; lane?: DiscoverLane; offers?: 'stream' | 'any'; maxRuntime?: number },
 ): Promise<Movie[]> {
   const qs = new URLSearchParams({ type });
   if (opts.page) qs.set('page', String(opts.page));
@@ -117,6 +117,7 @@ export async function discover(
   if (opts.releasedOnly) qs.set('releasedOnly', 'true');
   if (opts.lane) qs.set('lane', opts.lane);
   if (opts.offers) qs.set('offers', opts.offers);
+  if (opts.maxRuntime) qs.set('maxRuntime', String(opts.maxRuntime));
   if (opts.genres) qs.set('genres', opts.genres);
   if (opts.cast) qs.set('cast', opts.cast);
   if (opts.crew) qs.set('crew', opts.crew);

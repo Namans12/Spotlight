@@ -19,6 +19,8 @@ interface PickPoolOptions {
   /** Genre names a mood stands for. */
   genres?: readonly string[];
   language?: string;
+  /** Asked of TMDB too: few popular Indian films are short, so filtering afterwards leaves almost none. */
+  maxMinutes?: number | null;
   includeRentBuy?: boolean;
   enabled?: boolean;
 }
@@ -30,7 +32,7 @@ interface Lists {
 const retryFailuresSoon = (query: { state: { data?: Lists } }) => (query.state.data?.failed ? 60_000 : HOUR);
 
 /** Titles worth offering this person tonight, best first, for Tonight and Can't decide. */
-export function usePickPool({ mediaType, genres, language = '', includeRentBuy = false, enabled = true }: PickPoolOptions) {
+export function usePickPool({ mediaType, genres, language = '', maxMinutes = null, includeRentBuy = false, enabled = true }: PickPoolOptions) {
   const wl = useWatchlistContext();
   const { isLoading: checkingSession } = useAuth();
   // The library as it was when the page opened, held for the visit. Read live,
@@ -49,11 +51,11 @@ export function usePickPool({ mediaType, genres, language = '', includeRentBuy =
   const lanes = language ? [isIndianLanguage(language) ? 'indian' : 'global'] as const : ['indian', 'global'] as const;
   const offers = includeRentBuy ? 'any' : 'stream';
   const popular = useQuery<Lists>({
-    queryKey: ['pick-lanes', types.join(), lanes.join(), language, genres?.join() ?? '', offers],
+    queryKey: ['pick-lanes', types.join(), lanes.join(), language, genres?.join() ?? '', offers, maxMinutes],
     queryFn: async () => {
       const lists = types.flatMap((type) => lanes.map((lane) => ({ type, lane })));
       const results = await Promise.all(lists.map(({ type, lane }) => Promise.allSettled([1, 2].map((page) =>
-        discover(type, { lane, offers, page, language: language || undefined, genres: genreIds(type, genres ?? []).join('|') || undefined })))));
+        discover(type, { lane, offers, page, language: language || undefined, maxRuntime: maxMinutes ?? undefined, genres: genreIds(type, genres ?? []).join('|') || undefined })))));
       const pages = results.flat();
       if (pages.every((page) => page.status === 'rejected')) throw new Error('Discovery unavailable');
       return {

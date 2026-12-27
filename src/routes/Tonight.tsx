@@ -66,6 +66,7 @@ export default function Tonight() {
     mediaType: filters.mediaType,
     genres: filters.mood ? MOODS[filters.mood].genres : undefined,
     language: filters.language,
+    maxMinutes: filters.maxMinutes,
     includeRentBuy: filters.includeRentBuy,
   });
   const { candidates, taste, offersFor } = pool;

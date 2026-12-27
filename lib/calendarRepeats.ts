@@ -52,7 +52,7 @@ function isBareListing(entry: CalendarEntryDTO): boolean {
  *  day and season: keep the fuller listing. */
 function dropTwinShows(entries: CalendarEntryDTO[]): CalendarEntryDTO[] {
   const best = new Map<string, CalendarEntryDTO>();
-  const keyOf = (entry: CalendarEntryDTO) => entry.kind === "global_premiere" && listingKey(entry)
+  const keyOf = (entry: CalendarEntryDTO) => entry.kind === "global_premiere" && !entry.dateConflict && !entry.dateCorroboration && listingKey(entry)
     ? `${listingKey(entry)}@${entry.releaseDate}#${entry.seasonPremiere?.season ?? ""}` : null;
   const fullness = (entry: CalendarEntryDTO) =>
     (entry.prominence === "main" ? 8 : 0) + (entry.posterUrl ? 4 : 0) + (entry.networks?.length ? 2 : 0) + (entry.overview ? 1 : 0);

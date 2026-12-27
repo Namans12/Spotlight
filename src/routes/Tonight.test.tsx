@@ -68,6 +68,7 @@ describe('Tonight picks', () => {
     await user.click(screen.getByRole('button', { name: 'Light & funny' }));
     expect(screen.getByRole('button', { name: 'Light & funny' })).toHaveAttribute('aria-pressed', 'true');
     await user.selectOptions(screen.getByLabelText(/Time available/), '90');
+    await waitFor(() => expect(discover).toHaveBeenLastCalledWith('tv', expect.objectContaining({ maxRuntime: 90 })));
     await user.click(screen.getByLabelText('Netflix'));
     const match = await card('Comedy choice');
     expect(within(match).getByText('• Comedy fits your mood')).toBeInTheDocument();

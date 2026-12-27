@@ -40,7 +40,7 @@ async function preview(name: string, likes: WatchlistItem[], change: Partial<Ton
   const lanes = filters.language ? [isIndianLanguage(filters.language) ? 'indian' : 'global'] as const : ['indian', 'global'] as const;
   const types: MediaType[] = filters.mediaType ? [filters.mediaType] : ['movie', 'tv'];
   const popular = await Promise.all(types.flatMap((type) => lanes.map(async (lane) => ({ ranked: true, items: (await Promise.all([1, 2].map((page) =>
-    discover(type, { lane, offers: 'stream', page, language: filters.language || undefined, genres: genreIds(type, genres).join('|') || undefined })))).flat() }))));
+    discover(type, { lane, offers: 'stream', page, language: filters.language || undefined, maxRuntime: filters.maxMinutes ?? undefined, genres: genreIds(type, genres).join('|') || undefined })))).flat() }))));
   const known = likes.length ? (await fetchProvidersBatch(likes)).genres : {};
   const taste = buildPickTaste(library, (item) => known[providerKey(item.mediaType, item.id)]);
   const similar = await Promise.all(pickSeeds(library).map(async ({ item, kind }) => ({ items: await getYouMayAlsoLike(item.mediaType, item.id), origin: { kind, seedTitle: item.title } })));

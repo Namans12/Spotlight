@@ -525,6 +525,8 @@ export interface DiscoverParams {
   lane?: DiscoverLane;
   /** For a lane: only what streams, or what can be rented or bought as well. */
   offers?: LaneOffers;
+  /** Longest sitting in minutes. Titles with no known length are left out. */
+  maxRuntime?: number;
 }
 
 export const DISCOVER_LANES = ["indian", "global"] as const;
@@ -556,7 +558,7 @@ function applyLane(qs: URLSearchParams, mediaType: "movie" | "tv", lane: Discove
 // Each person is a TMDB call of its own. The app only ever asks about one.
 const MAX_DISCOVER_PEOPLE = 5;
 
-export async function tmdbDiscover({ mediaType, genres, cast, crew, page, language, releasedOnly, lane, offers = "stream" }: DiscoverParams): Promise<TmdbMovieResult[]> {
+export async function tmdbDiscover({ mediaType, genres, cast, crew, page, language, releasedOnly, lane, offers = "stream", maxRuntime }: DiscoverParams): Promise<TmdbMovieResult[]> {
   // /discover/tv has no person filter at all. with_cast and with_crew are
   // movie-only, and with_people — which this used to fall back to — is not a
   // /discover/tv parameter either: TMDB accepts it, ignores it, and answers
@@ -581,6 +583,10 @@ export async function tmdbDiscover({ mediaType, genres, cast, crew, page, langua
   if (lane) applyLane(qs, mediaType, lane, offers, originalLanguage);
   if (releasedOnly || lane) {
     qs.set(mediaType === 'movie' ? 'primary_release_date.lte' : 'first_air_date.lte', new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
+  }
+  if (maxRuntime) {
+    qs.set("with_runtime.gte", "1");
+    qs.set("with_runtime.lte", String(maxRuntime));
   }
   if (genres) qs.set("with_genres", genres);
   if (cast) qs.set("with_cast", cast);
