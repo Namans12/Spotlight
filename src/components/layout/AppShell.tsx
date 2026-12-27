@@ -10,7 +10,6 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useScrollToTop } from '@/hooks/useScrollToTop';
 import { RouteErrorBoundary } from '@/components/system/RouteErrorBoundary';
 import { RouteFallback } from '@/components/system/RouteFallback';
-import { Footer } from './Footer';
 
 function ShellFrame() {
   const { expanded } = useSidebar();
@@ -59,8 +58,6 @@ function ShellFrame() {
             </Suspense>
           </RouteErrorBoundary>
         </main>
-
-        <Footer />
       </div>
       <BottomNav />
     </div>

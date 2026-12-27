@@ -1,8 +1,14 @@
-"""Report possible title, date and language inconsistencies without modifying rows.
+"""Report possible title, date and language inconsistencies, and mark listings
+TMDB has deleted.
 
 A title mismatch or a shared global date cannot establish that an editorial
-record is a wrong match or a rename. The report is read-only even without
---dry-run; review conflicting sources before changing identity or evidence.
+record is a wrong match or a rename, so those are only ever reported; review
+conflicting sources before changing identity or evidence.
+
+A deleted TMDB listing is different: the row's only source has withdrawn it,
+usually because it was spam or invented. The row is kept, with
+`tmdb_missing_since` in its evidence so the calendar stops showing it, and the
+mark is lifted if the listing comes back.
 """
 
 from __future__ import annotations
@@ -20,10 +26,23 @@ sys.path.insert(0, str(ROOT))
 import psycopg  # noqa: E402
 import requests  # noqa: E402
 
+from lib_py.calendar_guard import is_withheld  # noqa: E402
+
 from lib_relations import load_local_env, titles_match  # noqa: E402
 
 SEASON_SUFFIX = re.compile(r"\s+season\s+\d+\s*$", re.IGNORECASE)
 TMDB_ATTEMPTS = 4
+# Past this share, suspect TMDB or the key rather than believe in that many deletions.
+MAX_MISSING_SHARE = 0.10
+
+MARK_MISSING_SQL = """
+UPDATE calendar_entries SET evidence = evidence || jsonb_build_object('tmdb_missing_since', now())
+WHERE id = ANY(%s) AND origin = 'tmdb_upcoming' AND jsonb_typeof(evidence) = 'object' AND NOT evidence ? 'tmdb_missing_since'
+"""
+CLEAR_MISSING_SQL = """
+UPDATE calendar_entries SET evidence = evidence - 'tmdb_missing_since'
+WHERE id = ANY(%s) AND origin = 'tmdb_upcoming' AND evidence ? 'tmdb_missing_since'
+"""
 
 # tmdb_id -> the correct language, for records where TMDB's own data is known
 # BY HAND to be wrong. This script otherwise treats `original_language` as
@@ -73,10 +92,23 @@ def dates_agree(stored: object, tmdb_date: str | None) -> bool:
     return bool(stored and tmdb_date) and str(stored) == tmdb_date
 
 
+def mark_missing(conn, missing: list[int], returned: list[int], present: int) -> tuple[int, int]:
+    """(rows newly marked, rows unmarked). `returned` were marked before and are
+    back; `present` counts every listing TMDB still has."""
+    if len(missing) > MAX_MISSING_SHARE * (len(missing) + present):
+        print(f"  {len(missing)} listings missing at once is too many to believe; none marked")
+        return 0, 0
+    with conn.cursor() as cur:
+        cur.execute(MARK_MISSING_SQL, (missing,))
+        marked = cur.rowcount
+        cur.execute(CLEAR_MISSING_SQL, (returned,))
+        return marked, cur.rowcount
+
+
 def main() -> int:
     load_local_env(ROOT)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dry-run", action="store_true", help="Accepted for compatibility; reporting is always read-only.")
+    parser.add_argument("--dry-run", action="store_true", help="Report only; mark nothing.")
     parser.add_argument("--limit", type=int, default=None, help="Check at most this many linked rows.")
     args = parser.parse_args()
 
@@ -88,12 +120,16 @@ def main() -> int:
 
     session = requests.Session()
     unlinked = relanguaged = retitled = checked = unreachable = deleted = 0
+    missing: list[int] = []
+    returned: list[int] = []
+    present = 0
 
     with psycopg.connect(dsn, options='-c default_transaction_read_only=on') as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, title, language, tmdb_id, media_type, release_date::text
+                SELECT id, title, language, tmdb_id, media_type, release_date::text,
+                       coalesce(evidence ? 'tmdb_missing_since', false)
                 FROM calendar_entries
                 WHERE tmdb_id IS NOT NULL AND media_type IS NOT NULL
                 ORDER BY id
@@ -103,7 +139,7 @@ def main() -> int:
             rows = cur.fetchall()
         print(f"{len(rows)} linked rows to verify\n")
 
-        for id_, title, language, tmdb_id, media_type, release_date in rows:
+        for id_, title, language, tmdb_id, media_type, release_date, was_missing in rows:
             path = f"/movie/{tmdb_id}" if media_type == "movie" else f"/tv/{tmdb_id}"
             data = tmdb_request(session, tmdb_key, path)
             checked += 1
@@ -111,9 +147,15 @@ def main() -> int:
                 unreachable += 1
                 continue
             if not data:
-                print(f"  REVIEW not on TMDB id={id_} {title!r} ({media_type}, tmdb_id={tmdb_id})")
+                # This log is public, so an abusive title is not repeated in it.
+                shown = "(title withheld)" if is_withheld(title, media_type, tmdb_id) else repr(title)
+                print(f"  REVIEW not on TMDB id={id_} {shown} ({media_type}, tmdb_id={tmdb_id})")
                 deleted += 1
+                missing.append(id_)
                 continue
+            present += 1
+            if was_missing:
+                returned.append(id_)
 
             tmdb_title = data.get("title") or data.get("name") or ""
             tmdb_lang = LANGUAGE_OVERRIDES.get(tmdb_id, data.get("original_language"))
@@ -139,8 +181,14 @@ def main() -> int:
 
     print(
         f"\nchecked {checked} ({unreachable} unreachable, {deleted} not on TMDB) — "
-        f"review: {unlinked} title/date mismatches, {retitled} possible renames, {relanguaged} language differences; no rows changed"
+        f"review: {unlinked} title/date mismatches, {retitled} possible renames, {relanguaged} language differences"
     )
+    if not args.dry_run and (missing or returned):
+        with psycopg.connect(dsn) as conn:
+            marked, cleared = mark_missing(conn, missing, returned, present)
+        print(f"{marked} deleted listing(s) newly hidden, {cleared} restored")
+    else:
+        print("no rows changed")
     return 0
 
 

@@ -96,7 +96,7 @@ def test_verifier_reports_conflicts_without_mutating_rows(monkeypatch, capsys):
         def __enter__(self): return self
         def __exit__(self, *args): pass
         def execute(self, sql): statements.append(sql)
-        def fetchall(self): return [(1, 'Old Title', 'hi', 10, 'movie', '2026-11-10')]
+        def fetchall(self): return [(1, 'Old Title', 'hi', 10, 'movie', '2026-11-10', False)]
     class Connection:
         def __enter__(self): return self
         def __exit__(self, *args): pass
@@ -132,7 +132,8 @@ def test_a_deleted_title_is_told_apart_from_an_unreachable_one(monkeypatch):
 
 
 def test_the_report_names_links_whose_title_no_longer_exists(monkeypatch, capsys):
-    rows = [(1, "Gone", "hi", 10, "movie", "2026-11-10"), (2, "Offline", "hi", 11, "movie", "2026-11-10")]
+    rows = [(1, "Gone", "hi", 10, "movie", "2026-11-10", False), (2, "Offline", "hi", 11, "movie", "2026-11-10", False),
+            (3, "Example Chutiya", "hi", 10, "movie", "2026-11-10", False)]
 
     class Cursor:
         def __enter__(self): return self
@@ -152,4 +153,5 @@ def test_the_report_names_links_whose_title_no_longer_exists(monkeypatch, capsys
     assert v.main() == 0
     out = capsys.readouterr().out
     assert "REVIEW not on TMDB id=1 'Gone'" in out
-    assert "(1 unreachable, 1 not on TMDB)" in out
+    assert "REVIEW not on TMDB id=3 (title withheld)" in out and "Chutiya" not in out
+    assert "(1 unreachable, 2 not on TMDB)" in out

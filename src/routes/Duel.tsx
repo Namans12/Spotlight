@@ -1,161 +1,97 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Clapperboard, Loader2, Plus, RotateCcw, Sparkles, Swords, Tv } from 'lucide-react';
-import { discover, getTrending, getPopularMovies, getPopularTV, getYouMayAlsoLike, type MediaType } from '@/lib/tmdb';
+import { Check, Clapperboard, Loader2, Plus, RotateCcw, Sparkles, Swords, Tv } from 'lucide-react';
+import { getYouMayAlsoLike } from '@/lib/tmdb';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
+import { useAuth } from '@/hooks/useAuth';
+import { usePickPool } from '@/hooks/usePickPool';
 import { fetchProvidersBatch, providerKey, providerStaleTime } from '@/lib/providers';
-import { buildPool, type PoolSource } from '@/lib/duelPool';
+import { describeOffers, rankPicks, type PickCandidate } from '@/lib/pickScore';
 import {
+  bestMatch,
   nextPair,
   recordPick,
-  scoreCandidate,
   explainWinner,
   DUEL_ROUNDS,
   type DuelCandidate,
   type DuelPick,
   type Weights,
 } from '@/lib/duel';
+import type { ProviderOffer } from '../../shared/types/availability';
 import { tmdbPosterFluid } from '@/lib/tmdbImage';
 import { useDocumentMeta, siteUrl } from '@/hooks/useDocumentMeta';
 import { staticRouteMeta } from '../../shared/seo';
 
-/** Big enough that five rounds never run it dry, small enough that one
- *  providers batch covers it. */
 const POOL_SIZE = 40;
+/** Points of luck in each deal, so playing again is not the same quiz. */
+const DEAL_LUCK = 12;
+/** Titles like the last few picks, looked up for the answer. */
+const FRESH_SEEDS = 2;
+const FRESH_TITLES = 20;
+
+/** null means "hasn't chosen yet": the picker screen renders instead of any duel. */
+type MediaFilter = 'movie' | 'tv' | null;
+
+const keyOf = (item: { mediaType: string; id: number }) => providerKey(item.mediaType, item.id);
+
+/** A hand of posters, leaning toward the best fits and away from ones already shown. */
+function deal(candidates: PickCandidate[], shown: Set<string>): PickCandidate[] {
+  const fresh = candidates.filter((item) => !shown.has(keyOf(item)));
+  return (fresh.length >= DUEL_ROUNDS * 2 ? fresh : candidates)
+    .map((item) => ({ item, order: item.base + Math.random() * DEAL_LUCK }))
+    .sort((a, b) => b.order - a.order)
+    .slice(0, POOL_SIZE)
+    .map(({ item }) => item);
+}
 
 /**
  * "I don't know what to watch."
  *
  * Two posters, pick one, five times. No questions, no genre checkboxes, no
- * curated list — the brief for this was explicitly that a fixed question tree
- * lands everyone on the same film. The candidates come from what is trending,
- * what this reader saved and never watched, and what the recommendation engine
- * makes of their taste; the picks reweight the pool as they go.
+ * curated list: a fixed question tree lands everyone on the same film.
  */
-/** null means "hasn't chosen yet" -- the picker screen renders instead of any
- *  duel. Not a third pool source: this decides which of the existing sources'
- *  items are even eligible, before anything is dealt. */
-type MediaFilter = 'movie' | 'tv' | null;
-
 export default function Duel() {
+  useDocumentMeta(staticRouteMeta('/duel', siteUrl()));
   const wl = useWatchlistContext();
+  const { isAuthenticated } = useAuth();
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>(null);
   const [weights, setWeights] = useState<Weights>({});
   const [picks, setPicks] = useState<DuelPick[]>([]);
   const [seen, setSeen] = useState<Set<string>>(new Set());
-  // A replay deals a new pool and samples another catalogue page.
-  const [run, setRun] = useState(0);
+  const shownBefore = useRef(new Set<string>());
   const lastChoice = useRef<string | null>(null);
-  const [page, setPage] = useState(() => 1 + Math.floor(Math.random() * 20));
-  const discovery = useQuery({ queryKey: ['duel-discover', mediaFilter, page],
-    queryFn: () => discover(mediaFilter!, { page, releasedOnly: true }), enabled: mediaFilter !== null, retry: false });
-  const completed = picks.length >= DUEL_ROUNDS;
-  const expansion = useQuery({ queryKey: ['duel-expand', picks.map(p => `${p.winner.mediaType}:${p.winner.id}`).join(',')],
-    queryFn: async () => {
-      const results = await Promise.allSettled(picks.slice(-3).map(p => getYouMayAlsoLike(p.winner.mediaType, p.winner.id)));
-      return results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
-    }, enabled: completed, retry: false });
-  const expanded = useMemo(() => buildPool([{ name: 'taste', items: expansion.data ?? [] }],
-    { watchedKeys: wl.watchedKeys, limit: 40, random: () => 0.5 }).filter(item => item.mediaType === mediaFilter),
-    [expansion.data, wl.watchedKeys, mediaFilter]);
-  const expandedDetails = useQuery({ queryKey: ['providers', expanded.map(item => providerKey(item.mediaType, item.id)).sort().join(',')],
-    queryFn: () => fetchProvidersBatch(expanded), enabled: expanded.length > 0, retry: false, staleTime: providerStaleTime });
+  const source = usePickPool({ mediaType: mediaFilter ?? '', enabled: mediaFilter !== null });
 
-  useDocumentMeta(staticRouteMeta('/duel', siteUrl()));
-
-  const trending = useQuery({ queryKey: ['tmdb', 'trending'], queryFn: getTrending, staleTime: 60 * 60_000, retry: false });
-  const films = useQuery({ queryKey: ['tmdb', 'popular-movies'], queryFn: getPopularMovies, staleTime: 60 * 60_000, retry: false });
-  const shows = useQuery({ queryKey: ['tmdb', 'popular-tv'], queryFn: getPopularTV, staleTime: 60 * 60_000, retry: false });
-
-  // Seeded from the most recently saved title, which is the freshest statement
-  // of taste this app has. Nothing to seed from is fine — the pool just draws
-  // from the other three sources.
-  const seed = [...wl.watchlist, ...wl.watchLater].sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0))[0];
-  const recommended = useQuery({
-    queryKey: ['tmdb', 'you-may-also-like', seed?.mediaType, seed?.id],
-    queryFn: () => getYouMayAlsoLike(seed.mediaType as MediaType, seed.id),
-    enabled: Boolean(seed),
-    staleTime: 60 * 60_000, retry: false,
-  });
-
-  // Every source is in, or is never coming. Recommendations are only waited
-  // for when there is something to seed them from. Nothing about the type
-  // choice matters yet -- the queries above run regardless, so switching
-  // between "Movies" and "Shows" costs a re-deal, never a re-fetch.
-  const ready =
-    mediaFilter !== null &&
-    !discovery.isLoading &&
-    !trending.isLoading &&
-    !films.isLoading &&
-    !shows.isLoading &&
-    (!seed || !recommended.isLoading);
-
-  /**
-   * The pool is dealt ONCE per run, into state.
-   *
-   * It was a useMemo, which is wrong for this in a way that only shows up at
-   * runtime: buildPool shuffles, so the memo is not a pure function of its
-   * inputs, and every time one of those inputs changed identity the reader got
-   * a different twenty posters. That happened on nearly every render, which
-   * meant a new providers batch each time (eight TMDB fan-outs for one duel)
-   * and genres that never resolved for the pool actually on screen — the
-   * scoring was running on media type and decade alone.
-   *
-   * A hand of cards is dealt, not derived.
-   */
-  const [rawPool, setRawPool] = useState<DuelCandidate[] | null>(null);
-
+  // Dealt once per run, into state. Derived instead, every refetch behind it
+  // would swap the posters someone is choosing between.
+  const [pool, setPool] = useState<PickCandidate[] | null>(null);
   useEffect(() => {
-    if (rawPool !== null || !ready) return;
-    // Filtered down to the chosen type before dealing, not after -- a pool
-    // dealt from everything and then filtered could hand back fewer than
-    // POOL_SIZE eligible posters for a type that happened to lose the shuffle,
-    // even though plenty more of that type exist in the sources.
-    const onlyChosenType = <T extends { mediaType: string }>(items: T[]) =>
-      items.filter((item) => item.mediaType === mediaFilter);
-    const sources: PoolSource[] = [
-      { name: 'discovery', items: discovery.data ?? [] },
-      // Saved and never watched leads deliberately: the reader has already
-      // said they want to see these, so the only thing standing between them
-      // and a decision is the decision.
-      { name: 'saved', items: onlyChosenType([...wl.watchlist, ...wl.watchLater]) },
-      { name: 'recommended', items: onlyChosenType(recommended.data ?? []) },
-      { name: 'trending', items: onlyChosenType(trending.data ?? []) },
-      { name: 'films', items: mediaFilter === 'movie' ? (films.data ?? []) : [] },
-      { name: 'shows', items: mediaFilter === 'tv' ? (shows.data ?? []) : [] },
-    ];
-    setRawPool(buildPool(sources, { watchedKeys: wl.watchedKeys, limit: POOL_SIZE }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, rawPool, run, mediaFilter]);
+    if (pool === null && source.ready) setPool(deal(source.candidates, shownBefore.current));
+  }, [pool, source.ready, source.candidates]);
 
-  // Not `!ready` as well: once dealt, the hand stands. Adding the result makes
-  // it the newest save, which starts a fresh recommendations request, and
-  // waiting on that would take the result off the screen.
-  const loading = rawPool === null;
-
-  // Genres and runtime for the whole pool in one request — the same batch the
-  // grids already use, which carries both for free (lib/tmdbProxy.ts). These
-  // are what the scoring is actually about, so a pool without them still
-  // works but has only language, media type and decade to reason over.
-  const details = useQuery({ queryKey: ['providers', (rawPool ?? []).map(item => providerKey(item.mediaType, item.id)).sort().join(',')],
-    queryFn: () => fetchProvidersBatch(rawPool ?? []), enabled: Boolean(rawPool?.length), retry: false, staleTime: providerStaleTime });
-
-  const pool: DuelCandidate[] = useMemo(
-    () =>
-      (rawPool ?? []).map((candidate) => ({
-        ...candidate,
-        genres: details.data?.genres[providerKey(candidate.mediaType, candidate.id)],
-        runtime: details.data?.runtimes[providerKey(candidate.mediaType, candidate.id)],
-      })),
-    [rawPool, details.data],
+  const completed = picks.length >= DUEL_ROUNDS;
+  const expansion = useQuery({ queryKey: ['duel-expand', picks.map((pick) => keyOf(pick.winner)).join(',')],
+    queryFn: async () => {
+      const results = await Promise.allSettled(picks.slice(-FRESH_SEEDS).map((pick) => getYouMayAlsoLike(pick.winner.mediaType, pick.winner.id)));
+      return results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
+    }, enabled: completed, retry: false });
+  const expanded = useMemo(
+    () => rankPicks([{ items: (expansion.data ?? []).filter((item) => item.mediaType === mediaFilter), origin: { kind: 'picked' } }],
+      source.taste, { watchedKeys: source.seenKeys, limit: FRESH_TITLES }),
+    [expansion.data, source.taste, source.seenKeys, mediaFilter],
   );
+  const expandedDetails = useQuery({ queryKey: ['providers', expanded.map(keyOf).sort().join(',')],
+    queryFn: () => fetchProvidersBatch(expanded), enabled: expanded.length > 0, retry: false, staleTime: providerStaleTime });
+  const offersFor = (item: DuelCandidate): ProviderOffer[] | undefined =>
+    expandedDetails.data?.availability?.[keyOf(item)] ?? source.offersFor(item.mediaType, item.id);
 
-  const pair = picks.length < DUEL_ROUNDS ? nextPair(pool, weights, seen) : null;
+  const pair = pool && picks.length < DUEL_ROUNDS ? nextPair(pool, weights, seen) : null;
   const finished = picks.length > 0 && !pair;
-  const resultPool = [...expanded.map(item => ({ ...item, genres: expandedDetails.data?.genres[providerKey(item.mediaType, item.id)], runtime: expandedDetails.data?.runtimes[providerKey(item.mediaType, item.id)] })), ...pool]
-    .filter(item => !seen.has(`${item.mediaType}:${item.id}`) && !wl.watchedKeys.has(`${item.mediaType}:${item.id}`));
-  const winner = finished ? resultPool.sort((a, b) => scoreCandidate(b, weights) - scoreCandidate(a, weights))[0] ?? null : null;
+  const winner = finished ? bestMatch(
+    [...expanded.map((item) => ({ ...item, genres: expandedDetails.data?.genres[keyOf(item)] ?? item.genres, runtime: expandedDetails.data?.runtimes[keyOf(item)] })), ...(pool ?? [])]
+      .filter((item) => !seen.has(keyOf(item)) && !wl.watchedKeys.has(keyOf(item))),
+    weights, offersFor) : null;
 
   function choose(winnerCandidate: DuelCandidate, loserCandidate: DuelCandidate) {
     const choiceKey = [winnerCandidate, loserCandidate].map(c => `${c.mediaType}:${c.id}`).sort().join(',');
@@ -174,12 +110,16 @@ export default function Duel() {
 
   function restart() {
     lastChoice.current = null;
-    setPage(1 + Math.floor(Math.random() * 20));
+    seen.forEach((key) => shownBefore.current.add(key));
     setWeights({});
     setPicks([]);
     setSeen(new Set());
-    setRawPool(null); // Deal a fresh hand.
-    setRun((n) => n + 1);
+    setPool(null);
+  }
+
+  function retry() {
+    source.retrySources();
+    restart();
   }
 
   /** Back to the picker screen entirely -- a real change of mind, not a
@@ -198,10 +138,11 @@ export default function Duel() {
     );
   }
 
-  if (loading || (Boolean(rawPool?.length) && details.isLoading)) {
+  if (pool === null) {
     return (
       <div className="flex items-center justify-center py-20">
-        <Loader2 className="animate-spin text-accent" size={28} />
+        <Loader2 className="animate-spin text-accent" size={28} aria-hidden />
+        <span role="status" className="sr-only">Finding titles to choose between</span>
       </div>
     );
   }
@@ -234,7 +175,7 @@ export default function Duel() {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 max-w-xl gap-3 sm:gap-4">
             <PosterChoice candidate={pair[0]} onChoose={() => choose(pair[0], pair[1])} />
             <PosterChoice candidate={pair[1]} onChoose={() => choose(pair[1], pair[0])} />
           </div>
@@ -242,9 +183,17 @@ export default function Duel() {
       ) : completed && (expansion.isFetching || (expanded.length > 0 && expandedDetails.isLoading)) ? (
         <p role="status">Finding a fresh match for your taste…</p>
       ) : winner ? (
-        <Result winner={winner} weights={weights} onAgain={restart} onAdd={() => wl.addToWatchlist(winner)} />
+        <Result
+          winner={winner}
+          weights={weights}
+          offers={offersFor(winner)}
+          signedIn={isAuthenticated}
+          saved={wl.watchlist.some((item) => keyOf(item) === keyOf(winner))}
+          onAgain={restart}
+          onAdd={() => wl.addToWatchlist(winner)}
+        />
       ) : (
-        <NothingToOffer signedIn={Boolean(seed)} />
+        <NothingToOffer signedIn={isAuthenticated} onRetry={source.sourcesFailed ? retry : undefined} />
       )}
     </div>
   );
@@ -334,11 +283,17 @@ function PosterChoice({ candidate, onChoose }: { candidate: DuelCandidate; onCho
 function Result({
   winner,
   weights,
+  offers,
+  signedIn,
+  saved,
   onAgain,
   onAdd,
 }: {
   winner: DuelCandidate;
   weights: Weights;
+  offers: ProviderOffer[] | undefined;
+  signedIn: boolean;
+  saved: boolean;
   onAgain: () => void;
   onAdd: () => void;
 }) {
@@ -368,6 +323,9 @@ function Result({
               worse than none — it is the moment someone stops believing the
               rest of the page. */}
           {why && <p className="mt-2 text-sm text-foreground/90 leading-relaxed">{why}</p>}
+          <p className="mt-2 text-xs text-muted-foreground">
+            {offers?.length ? `Reported in India: ${describeOffers(offers)}` : offers ? 'No India streaming listing found' : 'Availability unknown in India'}
+          </p>
 
           <div className="mt-auto pt-3 flex flex-wrap gap-2">
             <Link
@@ -376,13 +334,21 @@ function Result({
             >
               Where to watch
             </Link>
-            <button
-              type="button"
-              onClick={onAdd}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium hover:bg-card-hover active:scale-95 transition-all"
-            >
-              <Plus size={12} strokeWidth={2.5} /> Watchlist
-            </button>
+            {!signedIn ? (
+              <Link to="/login" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium hover:bg-card-hover active:scale-95 transition-all">
+                Sign in to save
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={onAdd}
+                disabled={saved}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium transition-all enabled:hover:bg-card-hover enabled:active:scale-95 disabled:opacity-70"
+              >
+                {saved ? <Check size={12} strokeWidth={2.5} /> : <Plus size={12} strokeWidth={2.5} />}
+                {saved ? 'On your watchlist' : 'Watchlist'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onAgain}
@@ -397,9 +363,19 @@ function Result({
   );
 }
 
-/** Reached when there are not two things left to offer — a cold start where
- *  TMDB is unreachable, or a reader who has marked almost everything seen. */
-function NothingToOffer({ signedIn }: { signedIn: boolean }) {
+/** Reached when there are not two things left to offer: TMDB could not be
+ *  reached, or the reader has marked almost everything seen. */
+function NothingToOffer({ signedIn, onRetry }: { signedIn: boolean; onRetry?: () => void }) {
+  if (onRetry) {
+    return (
+      <div role="alert" className="rounded-xl bg-card p-6 space-y-3">
+        <p className="text-sm text-foreground">Titles could not be loaded.</p>
+        <button type="button" onClick={onRetry} className="px-4 py-2 rounded-lg bg-accent text-accent-foreground text-xs font-semibold hover:brightness-110 active:scale-95 transition-all">
+          Try again
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="rounded-xl bg-card p-6 space-y-3">
       <p className="text-sm text-foreground">Not enough to choose between right now.</p>

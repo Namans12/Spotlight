@@ -1,5 +1,7 @@
 import { RUNTIME_BANDS } from '@/lib/watchNow';
 import { attributeKeys, type Attributed } from '@/lib/titleAttributes';
+import { availabilityTier, type PickCandidate } from '@/lib/pickScore';
+import type { ProviderOffer } from '../../shared/types/availability';
 
 export { attributeKeys };
 
@@ -13,9 +15,8 @@ export { attributeKeys };
  * "action or comedy? old or new?" — is a decision tree with a few dozen
  * leaves, so everyone who answers the same way lands on the same film, and
  * the film is always whatever was popular the week the list was written. So
- * there is no list here and no questions. The candidates are fetched live
- * (the reader's own unwatched saves, their recommendations, what is trending)
- * and the *picks themselves* are the only input.
+ * there is no list here and no questions: the candidates are fetched live
+ * (src/hooks/usePickPool.ts) and the picks reorder them.
  *
  * What makes it diverge rather than converge on the same few titles is that
  * the picks reweight the pool as you go. Two people who start from the same
@@ -109,22 +110,22 @@ export function nextPair(
   const leader = ranked[0];
   const leaderKeys = new Set(attributeKeys(leader));
 
-  // Among a shortlist of plausible titles, not the whole tail: the most
-  // different title in a pool of 24 is usually the one with the least data,
-  // and offering a poster with nothing known about it wastes a round.
-  //
-  // The floor of four matters more than the half. "Top half of the pool"
-  // collapses to a single candidate once the pool is down to four — which is
-  // exactly where the rounds end up — and a shortlist of one is not a choice
-  // between anything, it is whatever happened to rank second.
-  const shortlist = ranked.slice(1, Math.max(4, Math.ceil(ranked.length / 2)));
+  // Among a shortlist of plausible titles, not the whole tail. The floor of
+  // four matters more than the half: "top half" is one title once the pool is
+  // down to four, and a shortlist of one is not a choice.
+  const near = ranked.slice(1, Math.max(4, Math.ceil(ranked.length / 2)));
+  // A title with no genres differs from everything only by being unknown.
+  const described = near.filter((candidate) => candidate.genres?.length);
+  const shortlist = described.length ? described : near;
   let challenger = shortlist[0];
-  let fewestShared = Infinity;
+  let leastShared = Infinity;
 
   for (const candidate of shortlist) {
-    const shared = attributeKeys(candidate).filter((key) => leaderKeys.has(key)).length;
-    if (shared < fewestShared) {
-      fewestShared = shared;
+    const keys = attributeKeys(candidate);
+    // A share of what is known, or the title with the least on record wins.
+    const shared = keys.filter((key) => leaderKeys.has(key)).length / keys.length;
+    if (shared < leastShared) {
+      leastShared = shared;
       challenger = candidate;
     }
   }
@@ -132,34 +133,13 @@ export function nextPair(
   return [leader, challenger];
 }
 
-/**
- * The answer.
- *
- * Chosen from the titles the reader actually picked, never from the pool at
- * large. "You chose these five, so watch this sixth thing you never saw" is a
- * non-sequitur however good the maths behind it is — the point of asking was
- * that the asking should matter.
- *
- * Later picks break ties, because a preference expressed once the evidence had
- * accumulated is worth more than one expressed cold in round one.
- */
-export function duelWinner(picks: DuelPick[], weights: Weights): DuelCandidate | null {
-  if (picks.length === 0) return null;
+/** Points one unit of pick evidence is worth beside a title's base score. */
+const PICK_POINTS = 6;
 
-  let best = picks[0].winner;
-  let bestScore = -Infinity;
-
-  picks.forEach((pick, index) => {
-    // A thousandth of a point per round — enough to break an exact tie,
-    // far too small to overturn a real difference in fit.
-    const score = scoreCandidate(pick.winner, weights) + index * 0.001;
-    if (score >= bestScore) {
-      bestScore = score;
-      best = pick.winner;
-    }
-  });
-
-  return best;
+/** The best answer to a finished duel: watchable in India first, then the picks and the title's own merit together. */
+export function bestMatch(items: PickCandidate[], weights: Weights, offersFor: (item: PickCandidate) => ProviderOffer[] | undefined): PickCandidate | null {
+  const score = (item: PickCandidate) => item.base + PICK_POINTS * scoreCandidate(item, weights);
+  return [...items].sort((a, b) => availabilityTier(offersFor(a)) - availabilityTier(offersFor(b)) || score(b) - score(a))[0] ?? null;
 }
 
 const ATTRIBUTE_PHRASES: Record<string, (value: string) => string> = {
@@ -187,13 +167,15 @@ export function explainWinner(winner: DuelCandidate, weights: Weights): string |
     .map((key) => ({ key, weight: weights[key] ?? 0 }))
     .filter((entry) => entry.weight > 0)
     .sort((a, b) => b.weight - a.weight)
-    .slice(0, 2)
-    .map(({ key }) => {
-      const [kind, ...rest] = key.split(':');
-      const value = rest.join(':');
-      return ATTRIBUTE_PHRASES[kind]?.(value) ?? value;
-    });
-
+    .slice(0, 2);
   if (reasons.length === 0) return null;
-  return `You kept choosing ${reasons.join(', ')}.`;
+
+  const phrases = (entries: typeof reasons) => entries.map(({ key }) => {
+    const [kind, ...rest] = key.split(':');
+    const value = rest.join(':');
+    return ATTRIBUTE_PHRASES[kind]?.(value) ?? value;
+  }).join(', ');
+  // One pick is a match, not a habit.
+  const repeated = reasons.filter((entry) => entry.weight >= 2);
+  return repeated.length ? `You kept choosing ${phrases(repeated)}.` : `Matches your picks: ${phrases(reasons)}.`;
 }

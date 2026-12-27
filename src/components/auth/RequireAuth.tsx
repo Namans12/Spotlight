@@ -10,7 +10,7 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <Loader2 className="animate-spin text-accent" size={28} />
+        <Loader2 className="animate-spin text-accent" size={20} />
       </div>
     );
   }

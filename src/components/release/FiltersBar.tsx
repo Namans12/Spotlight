@@ -51,7 +51,7 @@ export function FiltersBar({
           multiple
           label="Platform"
           allLabel="All platforms"
-          icon={<MonitorPlay size={13} />}
+          icon={<MonitorPlay size={16} />}
           value={platform}
           onChange={onPlatformChange}
           options={platforms}

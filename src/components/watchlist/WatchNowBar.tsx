@@ -36,7 +36,7 @@ function Chip({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+        'inline-flex min-h-10 shrink-0 items-center rounded-full border px-3 text-xs sm:min-h-chip font-medium transition-colors',
         active
           ? 'border-accent bg-accent text-accent-foreground'
           : 'border-border text-muted-foreground hover:border-accent/40 hover:text-foreground',
@@ -80,7 +80,7 @@ export function WatchNowBar({
   return (
     <div className="mb-4 space-y-2">
       <div className="flex items-center gap-2">
-        <Filter size={13} className="shrink-0 text-accent" />
+        <Filter size={14} className="shrink-0 text-accent" />
         <span className="text-xs font-semibold text-foreground">What can I watch right now?</span>
         {active && (
           <>
@@ -90,9 +90,9 @@ export function WatchNowBar({
             <button
               type="button"
               onClick={() => onChange(EMPTY_FILTERS)}
-              className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+              className="-my-3 ml-auto inline-flex min-h-10 shrink-0 items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
             >
-              <X size={11} /> Clear
+              <X size={16} /> Clear
             </button>
           </>
         )}
@@ -121,7 +121,7 @@ export function WatchNowBar({
             onClick={() => onChange({ ...filters, runtime: filters.runtime === band.id ? null : band.id })}
           >
             <span className="inline-flex items-center gap-1">
-              <Clock size={10} className="shrink-0" />
+              <Clock size={14} className="shrink-0" />
               {band.label}
             </span>
           </Chip>

@@ -116,6 +116,21 @@ describe.skipIf(!DSN)('against PostgreSQL', () => {
       ${sql.json({ region, date_source: 'tmdb_regional_theatrical', source_url: `https://www.themoviedb.org/movie/${id}`, observed_at: observed })},
       ${`${id}:${region}:${date}`}, ${observed})`;
 
+  const storeSeason = (season: number, date: string, observed: string) => sql`
+    INSERT INTO calendar_entries (release_date, title, language, entry_type, source, source_url, origin, tmdb_id, media_type, evidence, source_key, created_at)
+    VALUES (${date}, 'Back Again', 'en', 'Show', 'TMDB', 'https://www.themoviedb.org/tv/70', 'tmdb_upcoming', 70, 'tv',
+      ${sql.json({ region: null, date_source: 'tmdb_global_season_air', season_number: season, source_url: 'https://www.themoviedb.org/tv/70', observed_at: observed })},
+      ${`tv:70:${season}:${date}`}, ${observed})`;
+
+  it('does not read a later season as the earlier one moving, but does follow a postponed season', async () => {
+    await storeSeason(2, '2027-08-03', '2026-12-23T00:40:00Z');
+    await storeSeason(3, '2027-09-20', '2026-12-25T00:37:00Z');
+    expect((await getCalendarMonth(sql, '2027-08', 'IN')).map((entry) => entry.seasonPremiere?.season)).toEqual([2]);
+    await storeSeason(2, '2027-10-01', '2026-12-26T00:37:00Z');
+    expect(await getCalendarMonth(sql, '2027-08', 'IN')).toEqual([]);
+    expect((await getCalendarMonth(sql, '2027-10', 'IN')).map((entry) => entry.seasonPremiere?.season)).toEqual([2]);
+  });
+
   it('finds a date that moved to another month, and only within the same region', async () => {
     await store(1, '2027-01-14', '2026-12-23T00:40:00Z');
     await store(1, '2027-04-14', '2026-12-25T00:37:00Z');

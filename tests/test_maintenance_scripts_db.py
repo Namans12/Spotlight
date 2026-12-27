@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from psycopg.types.json import Jsonb
 
 DSN = os.getenv('SPOTLIGHT_TEST_DATABASE_URL')
 pytestmark = pytest.mark.skipif(not DSN, reason='requires disposable PostgreSQL')
@@ -49,7 +50,7 @@ def test_moved_films_are_reported_and_left_alone(conn):
         return dict(release_date=day, title='Film', language='hi', entry_type='Movie', is_theatrical=True, platform=None,
                     details=None, source_url=f'https://www.themoviedb.org/movie/{tmdb_id}', tmdb_id=tmdb_id,
                     media_type='movie', poster_url=None, origin_region=None, origin_release_date=None,
-                    event_region='IN', source_key=f'{tmdb_id}-{day}')
+                    event_region='IN', source_key=f'{tmdb_id}-{day}', signals=Jsonb({'notable': True}))
 
     with conn.cursor() as cur:
         for tmdb_id, day in ((1, '2026-12-25'), (1, '2027-01-14'), (2, '2026-12-25'), (3, '2026-12-01')):
@@ -58,6 +59,41 @@ def test_moved_films_are_reported_and_left_alone(conn):
         assert [(r[2], r[3]) for r in found] == [(1, '2026-12-25')]
         cur.execute('SELECT count(*) FROM calendar_entries')
         assert cur.fetchone()[0] == 4
+
+
+def test_a_deleted_listing_is_marked_and_restored(conn):
+    import verify_calendar_tmdb_links as verify
+
+    def add(source_key, origin='tmdb_upcoming'):
+        return conn.execute("""INSERT INTO calendar_entries (release_date, title, entry_type, origin, source_key, evidence)
+            VALUES ('2027-01-01', 'Film', 'Movie', %s, %s, '{"observed_at": "2026-12-01"}') RETURNING id""",
+                            (origin, source_key)).fetchone()[0]
+
+    def marked():
+        return {row[0] for row in conn.execute("SELECT id FROM calendar_entries WHERE evidence ? 'tmdb_missing_since'").fetchall()}
+
+    rows = [add(f'k{n}') for n in range(20)]
+    editorial = add('wiki', 'wikipedia')
+    gone = rows[0]
+    assert verify.mark_missing(conn, [gone, editorial], [], 19) == (1, 0)
+    assert marked() == {gone}
+    assert conn.execute('SELECT evidence->>%s FROM calendar_entries WHERE id = %s', ('observed_at', gone)).fetchone()[0] == '2026-12-01'
+    assert verify.mark_missing(conn, [gone], [], 19) == (0, 0)
+    assert verify.mark_missing(conn, [], [gone], 20) == (0, 1)
+    assert verify.mark_missing(conn, rows[:10], [], 10) == (0, 0)
+    assert marked() == set()
+
+
+def test_the_nightly_sync_refreshes_a_films_signals(conn):
+    import sync_calendar_tmdb as sync
+    row = dict(release_date='2027-01-14', title='Film', language='hi', entry_type='Movie', is_theatrical=True, platform=None,
+               details=None, source_url='https://www.themoviedb.org/movie/1', tmdb_id=1, media_type='movie', poster_url=None,
+               origin_region=None, origin_release_date=None, event_region='IN', source_key='one')
+    with conn.cursor() as cur:
+        for notable in (False, True):
+            cur.execute(sync.UPSERT_SQL, {**row, 'signals': Jsonb({'notable': notable})})
+        cur.execute("SELECT evidence->'signals'->'notable' FROM calendar_entries")
+        assert cur.fetchall() == [(True,)]
 
 
 def test_platform_backfill_keeps_each_events_own_providers(conn, monkeypatch):

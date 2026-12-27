@@ -131,7 +131,7 @@ export default function Search() {
           multiple
           label="Language"
           allLabel="All languages"
-          icon={<Globe size={13} />}
+          icon={<Globe size={16} />}
           value={languages}
           onChange={updateLanguages}
           options={languageOptions}
@@ -182,7 +182,7 @@ export default function Search() {
 
       {!q && (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-          <SearchIcon size={40} className="mb-3 opacity-30 shrink-0" />
+          <SearchIcon size={40} strokeWidth={1.5} className="mb-3 opacity-30 shrink-0" />
           <p className="text-sm font-medium">Search for movies & TV shows</p>
           <p className="text-xs mt-1 opacity-60">Hindi, English, Korean, and 100+ languages</p>
         </div>

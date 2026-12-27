@@ -88,7 +88,7 @@ class RouteErrorBoundaryInner extends Component<InnerProps, State> {
             onClick={() => window.location.reload()}
             className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-accent-foreground transition-all hover:brightness-110"
           >
-            <RefreshCw size={14} /> Reload
+            <RefreshCw size={16} /> Reload
           </button>
           <button
             type="button"

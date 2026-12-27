@@ -20,7 +20,7 @@ interface WatchedToggleProps {
  *
  * `aria-pressed` rather than a label that changes: a screen reader announces
  * "Seen, pressed" and "Seen, not pressed", which is the same one-word
- * vocabulary sighted readers get from the filled and hollow eye.
+ * vocabulary sighted readers get from the green tint.
  */
 export function WatchedToggle({ watched, onToggle, variant = 'card', className = '' }: WatchedToggleProps) {
   const handleClick = useCallback(
@@ -52,7 +52,7 @@ export function WatchedToggle({ watched, onToggle, variant = 'card', className =
       title={watched ? 'Seen - tap to unmark' : 'Mark as seen'}
       className={`${base} ${tone} active:scale-95 transition-all ${className}`}
     >
-      <Eye size={variant === 'detail' ? 12 : 13} fill={watched ? 'currentColor' : 'none'} className="shrink-0" />
+      <Eye size={16} className="shrink-0" />
       {variant === 'detail' && (watched ? 'Seen' : 'Mark as seen')}
     </button>
   );
@@ -67,7 +67,7 @@ export function WatchedBadge() {
       className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md bg-watched/90 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-background backdrop-blur-sm"
       aria-hidden
     >
-      <Eye size={10} fill="currentColor" className="shrink-0" /> Seen
+      <Eye size={12} className="shrink-0" /> Seen
     </div>
   );
 }

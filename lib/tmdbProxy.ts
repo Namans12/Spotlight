@@ -521,12 +521,42 @@ export interface DiscoverParams {
   page?: number;
   language?: string;
   releasedOnly?: boolean;
+  /** Well-regarded titles that can be watched in India, Indian or from anywhere. */
+  lane?: DiscoverLane;
+  /** For a lane: only what streams, or what can be rented or bought as well. */
+  offers?: LaneOffers;
+}
+
+export const DISCOVER_LANES = ["indian", "global"] as const;
+export type DiscoverLane = (typeof DISCOVER_LANES)[number];
+export const LANE_OFFERS = ["stream", "any"] as const;
+export type LaneOffers = (typeof LANE_OFFERS)[number];
+
+export const INDIAN_LANGUAGES = new Set(["hi", "ta", "te", "ml", "kn", "bn", "mr", "pa", "gu"]);
+// Indian titles collect far fewer TMDB votes than Hollywood ones, so one floor
+// for both would either admit obscure imports or hide most Indian releases.
+const LANE_FLOORS = {
+  indian: { rating: "6", votes: { movie: "30", tv: "10" } },
+  global: { rating: "6.5", votes: { movie: "500", tv: "200" } },
+  otherLanguage: { rating: "6.5", votes: { movie: "100", tv: "100" } },
+};
+/** News, Reality, Soap, Talk. */
+const LANE_TV_EXCLUDED_GENRES = "10763,10764,10766,10767";
+
+function applyLane(qs: URLSearchParams, mediaType: "movie" | "tv", lane: DiscoverLane, offers: LaneOffers, language: string | null): void {
+  const floor = language ? LANE_FLOORS[INDIAN_LANGUAGES.has(language) ? "indian" : "otherLanguage"] : LANE_FLOORS[lane];
+  if (!language && lane === "indian") qs.set("with_origin_country", "IN");
+  qs.set("vote_average.gte", floor.rating);
+  qs.set("vote_count.gte", floor.votes[mediaType]);
+  qs.set("watch_region", "IN");
+  qs.set("with_watch_monetization_types", offers === "any" ? "flatrate|free|ads|rent|buy" : "flatrate|free|ads");
+  if (mediaType === "tv") qs.set("without_genres", LANE_TV_EXCLUDED_GENRES);
 }
 
 // Each person is a TMDB call of its own. The app only ever asks about one.
 const MAX_DISCOVER_PEOPLE = 5;
 
-export async function tmdbDiscover({ mediaType, genres, cast, crew, page, language, releasedOnly }: DiscoverParams): Promise<TmdbMovieResult[]> {
+export async function tmdbDiscover({ mediaType, genres, cast, crew, page, language, releasedOnly, lane, offers = "stream" }: DiscoverParams): Promise<TmdbMovieResult[]> {
   // /discover/tv has no person filter at all. with_cast and with_crew are
   // movie-only, and with_people — which this used to fall back to — is not a
   // /discover/tv parameter either: TMDB accepts it, ignores it, and answers
@@ -546,8 +576,10 @@ export async function tmdbDiscover({ mediaType, genres, cast, crew, page, langua
 
   const qs = new URLSearchParams({ sort_by: "popularity.desc", include_adult: "false" });
   if (page) qs.set("page", String(Math.max(1, Math.min(50, Math.floor(page)))));
-  if (language && /^[a-z]{2}$/.test(language)) qs.set("with_original_language", language);
-  if (releasedOnly) {
+  const originalLanguage = language && /^[a-z]{2}$/.test(language) ? language : null;
+  if (originalLanguage) qs.set("with_original_language", originalLanguage);
+  if (lane) applyLane(qs, mediaType, lane, offers, originalLanguage);
+  if (releasedOnly || lane) {
     qs.set(mediaType === 'movie' ? 'primary_release_date.lte' : 'first_air_date.lte', new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
   }
   if (genres) qs.set("with_genres", genres);

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useMatch } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Segmented } from '@/components/ui/segmented';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SpotlightLogo } from '@/components/brand/SpotlightLogo';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { useAuth } from '@/hooks/useAuth';
@@ -12,9 +11,9 @@ import { cn } from '@/lib/utils';
 import { Menu, Film, Tv, LayoutGrid, List, Eye, RefreshCw, LogOut, Bell } from 'lucide-react';
 
 const SCOPE_OPTIONS: { id: MediaScope; label: string; icon: React.ReactNode }[] = [
-  { id: 'all', label: 'All', icon: <LayoutGrid size={13} /> },
-  { id: 'movie', label: 'Movies', icon: <Film size={13} /> },
-  { id: 'tv', label: 'Shows', icon: <Tv size={13} /> },
+  { id: 'all', label: 'All', icon: <LayoutGrid size={16} /> },
+  { id: 'movie', label: 'Movies', icon: <Film size={16} /> },
+  { id: 'tv', label: 'Shows', icon: <Tv size={16} /> },
 ];
 
 /** Routes where a Movies/Shows split changes what you see. A title page or the
@@ -30,6 +29,7 @@ function useScopeApplies(): boolean {
 function UserMenu() {
   const { user, logout, setNotifyWatchlistDrops } = useAuth();
   const [open, setOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -50,6 +50,20 @@ function UserMenu() {
       document.removeEventListener('keydown', onEscape);
     };
   }, [open]);
+
+  const handleForceRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const res = await fetch('/api/releases-refresh', { method: 'POST' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Request failed: ${res.status}`);
+      toast.success(body.message || 'Refresh queued.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not queue a refresh.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   if (!user) return null;
   // The shared demo account (lib/usersDb.ts upsertGuestUser) has one address
@@ -96,7 +110,7 @@ function UserMenu() {
               />
               <span className="min-w-0">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-                  <Bell size={12} className="shrink-0 text-accent" /> Email me on drops
+                  <Bell size={14} className="shrink-0 text-accent" /> Email me on drops
                 </span>
                 <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
                   When something on your watchlist starts streaming.
@@ -106,19 +120,31 @@ function UserMenu() {
           )}
 
           <button
+            type="button"
+            onClick={handleForceRefresh}
+            disabled={refreshing}
+            className="flex w-full items-center gap-2 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
+          >
+            <RefreshCw size={16} className={cn('shrink-0', refreshing && 'animate-spin')} /> Refresh release data
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setOpen(false);
               logout.mutate();
             }}
             className="flex w-full items-center gap-2 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
           >
-            <LogOut size={13} /> Sign out
+            <LogOut size={16} /> Sign out
           </button>
         </div>
       )}
     </div>
   );
 }
+
+const countLabel = (list: string, count: number) => `${list}, ${count} ${count === 1 ? 'title' : 'titles'}`;
 
 /** Live counts for the two buckets people check most. Hidden on narrow screens,
  *  where the sidebar already carries the same numbers as badges. */
@@ -128,15 +154,17 @@ function CountPills() {
     <div className="hidden items-center gap-1.5 lg:flex">
       <NavLink
         to="/list/watchlist"
-        className="inline-flex h-chip items-center gap-1 rounded-md bg-accent/10 px-2 text-[11px] font-semibold leading-none text-accent transition-colors hover:bg-accent/20"
+        aria-label={countLabel('Watchlist', wl.watchlist.length)}
+        className="inline-flex h-control items-center gap-1.5 rounded-lg bg-accent/10 px-2.5 text-xs font-semibold leading-none text-accent transition-colors hover:bg-accent/20"
       >
-        <List size={11} className="shrink-0" /> {wl.watchlist.length}
+        <List size={16} className="shrink-0" /> {wl.watchlist.length}
       </NavLink>
       <NavLink
         to="/list/watched"
-        className="inline-flex h-chip items-center gap-1 rounded-md bg-watched/10 px-2 text-[11px] font-semibold leading-none text-watched transition-colors hover:bg-watched/20"
+        aria-label={countLabel('Watched', wl.watched.length)}
+        className="inline-flex h-control items-center gap-1.5 rounded-lg bg-watched/10 px-2.5 text-xs font-semibold leading-none text-watched transition-colors hover:bg-watched/20"
       >
-        <Eye size={11} className="shrink-0" /> {wl.watched.length}
+        <Eye size={16} className="shrink-0" /> {wl.watched.length}
       </NavLink>
     </div>
   );
@@ -147,21 +175,6 @@ export function Topbar() {
   const { toggle, expanded, isMobile, mobileOpen } = useSidebar();
   const [scope, setScope] = useMediaScope();
   const scopeApplies = useScopeApplies();
-  const [refreshing, setRefreshing] = useState(false);
-
-  const handleForceRefresh = async () => {
-    setRefreshing(true);
-    try {
-      const res = await fetch('/api/releases-refresh', { method: 'POST' });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || `Request failed: ${res.status}`);
-      toast.success(body.message || 'Refresh queued.');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not queue a refresh.');
-    } finally {
-      setRefreshing(false);
-    }
-  };
 
   return (
     <header className="glass border-b border-border">
@@ -194,22 +207,6 @@ export function Topbar() {
         <div className="flex-1" />
 
         <CountPills />
-
-        {isAuthenticated && (
-          <Tooltip delayDuration={400}>
-            <TooltipTrigger asChild>
-              <button
-                onClick={handleForceRefresh}
-                disabled={refreshing}
-                aria-label="Force refresh release data"
-                className="grid size-control shrink-0 place-items-center rounded-lg bg-secondary text-secondary-foreground transition-all hover:bg-card-hover disabled:opacity-50"
-              >
-                <RefreshCw size={14} className={cn('shrink-0', refreshing && 'animate-spin')} />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Refresh release data</TooltipContent>
-          </Tooltip>
-        )}
 
         {isAuthenticated ? (
           <UserMenu />

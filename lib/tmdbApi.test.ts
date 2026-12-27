@@ -72,7 +72,8 @@ describe('a TMDB failure', () => {
 });
 
 describe('bad requests', () => {
-  it.each(['detail?type=movie', 'credits?type=movie&id=1.5', 'you-may-also-like?type=tv&id=0', 'person?id=abc'])(
+  it.each(['detail?type=movie', 'credits?type=movie&id=1.5', 'you-may-also-like?type=tv&id=0', 'person?id=abc',
+    'discover?type=movie&lane=bollywood', 'discover?type=movie&lane=', 'discover?type=tv&lane=indian&offers=buy'])(
     'answers 400 without calling TMDB for %s',
     async (path) => {
       expect((await get(path)).status).toBe(400);
@@ -118,9 +119,15 @@ describe('rate limiting', () => {
   });
 
   it('leaves room to change what to watch tonight several times a minute', async () => {
-    for (let change = 0; change < 8; change += 1) {
-      for (let page = 1; page <= 6; page += 1) expect((await get(`discover?type=movie&page=${page}`, from)).status).toBe(200);
-      expect((await batch(titles(80, change * 80 + 1))).status).toBe(200);
+    // What a signed-in visit loads once: two seeds and the genres of twenty saved titles.
+    for (const id of [603, 604]) expect((await get(`you-may-also-like?type=movie&id=${id}`, from)).status).toBe(200);
+    expect((await batch(titles(20))).status).toBe(200);
+    // Then for the first picks and each new filter: two pages of four lists, and sixty titles to look up.
+    for (let change = 0; change < 7; change += 1) {
+      for (const type of ['movie', 'tv']) for (const lane of ['indian', 'global']) for (const page of [1, 2]) {
+        expect((await get(`discover?type=${type}&lane=${lane}&page=${page}`, from)).status).toBe(200);
+      }
+      expect((await batch(titles(60, change * 60 + 1))).status).toBe(200);
     }
   });
 

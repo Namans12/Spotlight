@@ -4,7 +4,7 @@ import { Clapperboard } from 'lucide-react';
 export default function NotFound() {
   return (
     <div className="mx-auto flex max-w-sm flex-col items-center py-20 text-center">
-      <Clapperboard size={40} className="mb-4 text-accent" aria-hidden />
+      <Clapperboard size={40} strokeWidth={1.5} className="mb-4 text-accent" aria-hidden />
       <h1 className="font-display text-2xl font-bold">Page not found</h1>
       <p className="mt-2 text-sm text-muted-foreground">
         That link may be old or mistyped. Search for the title, or start from this week&rsquo;s releases.

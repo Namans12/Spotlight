@@ -52,7 +52,7 @@ export function CastRow({ cast, director }: CastRowProps) {
                   image={photo}
                   loading="lazy"
                   className="w-full h-full object-cover"
-                  fallback={<User size={22} className="text-muted-foreground" aria-hidden />}
+                  fallback={<User size={20} className="text-muted-foreground" aria-hidden />}
                 />
               </div>
               <p className="mt-1.5 text-[11px] font-medium text-foreground leading-tight line-clamp-2">

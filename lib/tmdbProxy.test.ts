@@ -626,3 +626,32 @@ it('bounds discovery pages and passes language and release cutoff to TMDB', asyn
   expect(url.searchParams.get('with_original_language')).toBe('hi');
   expect(url.searchParams.get('primary_release_date.lte')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });
+
+describe('discover lanes', () => {
+  const lane = async (params: Parameters<typeof tmdbDiscover>[0]) => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { results: [] }));
+    await tmdbDiscover(params);
+    const { searchParams } = new URL(String(vi.mocked(fetch).mock.calls.at(-1)![0]));
+    return Object.fromEntries(['with_origin_country', 'with_original_language', 'vote_average.gte', 'vote_count.gte', 'watch_region',
+      'with_watch_monetization_types', 'without_genres'].flatMap((name) => (searchParams.has(name) ? [[name, searchParams.get(name)]] : [])));
+  };
+  const streaming = { watch_region: 'IN', with_watch_monetization_types: 'flatrate|free|ads' };
+
+  it('asks for well-rated Indian titles that stream in India', async () => {
+    expect(await lane({ mediaType: 'movie', lane: 'indian' })).toEqual({ with_origin_country: 'IN', 'vote_average.gte': '6', 'vote_count.gte': '30', ...streaming });
+    expect(await lane({ mediaType: 'tv', lane: 'indian' })).toEqual({ with_origin_country: 'IN', 'vote_average.gte': '6', 'vote_count.gte': '10',
+      without_genres: '10763,10764,10766,10767', ...streaming });
+  });
+  it('sets a higher bar worldwide, and can include titles to rent or buy', async () => {
+    expect(await lane({ mediaType: 'movie', lane: 'global', offers: 'any' })).toEqual({ 'vote_average.gte': '6.5', 'vote_count.gte': '500',
+      watch_region: 'IN', with_watch_monetization_types: 'flatrate|free|ads|rent|buy' });
+    expect(await lane({ mediaType: 'tv', lane: 'global' })).toMatchObject({ 'vote_average.gte': '6.5', 'vote_count.gte': '200' });
+  });
+  it('sets the bar by language when one is chosen', async () => {
+    expect(await lane({ mediaType: 'movie', lane: 'global', language: 'ta' })).toEqual({ with_original_language: 'ta', 'vote_average.gte': '6', 'vote_count.gte': '30', ...streaming });
+    expect(await lane({ mediaType: 'movie', lane: 'indian', language: 'ko' })).toEqual({ with_original_language: 'ko', 'vote_average.gte': '6.5', 'vote_count.gte': '100', ...streaming });
+  });
+  it('leaves an ordinary discover alone', async () => {
+    expect(await lane({ mediaType: 'tv' })).not.toHaveProperty('watch_region');
+  });
+});

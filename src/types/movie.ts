@@ -8,6 +8,9 @@ export interface Movie {
   mediaType: 'movie' | 'tv';
   voteAverage: number;
   originalLanguage: string;
+  /** Sent with lists, but not stored with a saved title. */
+  genreIds?: number[];
+  voteCount?: number;
 }
 
 /** A "You may also like" entry: a Movie plus why it was chosen.

@@ -1,25 +1,27 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { fetchDigest } from '@/lib/api';
+import { fetchCalendarMonth, fetchDigest } from '@/lib/api';
 import { fromDigestDTO } from '@/types/digest';
 import { SECTION_ORDER, allProviders, matchesFilters } from '@/lib/digest';
 import { FiltersBar, type SectionFilter } from '@/components/release/FiltersBar';
 import { PosterGridSkeleton } from '@/components/release/PosterGridSkeleton';
 import { LoadError } from '@/components/system/LoadError';
+import { NewShowsStrip } from '@/components/release/NewShowsStrip';
 import { SectionBlock } from '@/components/release/SectionBlock';
 import { Toolbar } from '@/components/layout/Toolbar';
 import { Segmented } from '@/components/ui/segmented';
 import { useMediaScope } from '@/hooks/useMediaScope';
 import { useRatings } from '@/hooks/useRatings';
+import { monthsBetween, showsInWindow } from '@/lib/upcomingShows';
 import { formatDayMonthYear } from '@/lib/utils';
 import { PlayCircle, CalendarClock } from 'lucide-react';
 
 type WindowKey = 'out_now' | 'coming_up';
 
 const WINDOW_OPTIONS: { id: WindowKey; label: string; icon: React.ReactNode }[] = [
-  { id: 'out_now', label: 'Out Now', icon: <PlayCircle size={13} /> },
-  { id: 'coming_up', label: 'Coming Up', icon: <CalendarClock size={13} /> },
+  { id: 'out_now', label: 'Out Now', icon: <PlayCircle size={16} /> },
+  { id: 'coming_up', label: 'Coming Up', icon: <CalendarClock size={16} /> },
 ];
 
 export default function Home() {
@@ -81,6 +83,20 @@ export default function Home() {
     [sectionItems],
   );
   const ratingFor = useRatings(allWindowItems);
+
+  // Shares the calendar page's cache. The section and platform filters describe
+  // India streaming listings, which these are not, so either one hides the strip.
+  const showStrip = mediaType !== 'movie' && section === 'all' && selectedPlatforms.length === 0;
+  const calendarMonths = useQueries({
+    queries: (win && showStrip ? monthsBetween(win.start, win.end) : []).map((month) => ({
+      queryKey: ['calendar', month],
+      queryFn: () => fetchCalendarMonth(month),
+      staleTime: 30 * 60_000,
+    })),
+  });
+  const newShows = win && showStrip
+    ? showsInWindow(calendarMonths.flatMap((query) => query.data?.entries ?? []), win.start, win.end)
+    : [];
 
   // Stable identity so SectionBlock's props don't change on unrelated renders.
   const filters = useMemo(
@@ -167,6 +183,7 @@ export default function Home() {
           </div>
 
           <div className="space-y-8">
+            <NewShowsStrip shows={newShows} />
             {visibleSections.map((s) => (
               <SectionBlock
                 key={s}
@@ -177,7 +194,7 @@ export default function Home() {
                 ratingFor={ratingFor}
               />
             ))}
-            {!anyResults && (
+            {!anyResults && newShows.length === 0 && (
               <p className="py-16 text-center text-sm text-muted-foreground">Nothing found for this window yet.</p>
             )}
           </div>

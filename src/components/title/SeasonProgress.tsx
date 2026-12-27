@@ -76,7 +76,7 @@ export function SeasonProgress({ seasons, progress, onSet, onAdvance }: SeasonPr
         <div className="flex flex-wrap items-center gap-2">
           {done ? (
             <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-watched/20 text-watched text-xs font-semibold">
-              <Check size={13} strokeWidth={3} /> Finished
+              <Check size={16} /> Finished
             </span>
           ) : (
             <button
@@ -84,7 +84,7 @@ export function SeasonProgress({ seasons, progress, onSet, onAdvance }: SeasonPr
               onClick={onAdvance}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-accent-foreground text-xs font-semibold hover:brightness-110 active:scale-95 transition-all"
             >
-              <Check size={13} strokeWidth={3} />
+              <Check size={16} />
               {current ? `Watched ${formatProgress(next)}` : `Start - ${formatProgress(next)}`}
             </button>
           )}
@@ -95,7 +95,7 @@ export function SeasonProgress({ seasons, progress, onSet, onAdvance }: SeasonPr
               onClick={() => onSet(null)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium hover:bg-card-hover active:scale-95 transition-all"
             >
-              <RotateCcw size={12} /> Reset
+              <RotateCcw size={16} /> Reset
             </button>
           )}
 

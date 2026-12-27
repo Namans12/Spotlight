@@ -1,4 +1,5 @@
 import { reviewedCalendarEntry, reviewedTmdbReviewAfterEvidence } from './calendarReconciliation.js';
+import { isGlobalAirDate } from './calendarSignals.js';
 import { reviewFreshness } from '../shared/calendarFreshness.js';
 import { hasUnverifiedEditorialTmdbIdentity, reviewedEditorialDateConflict, reviewedEditorialTmdbIdentity } from './calendarIdentity.js';
 
@@ -35,7 +36,7 @@ export function buildCalendarReviewQueue(rows: ReviewQueueRow[], now: Date): Rev
       row.source_url === evidence.source_url;
     const validEvent = (row.media_type === 'movie' && evidence?.date_source === 'tmdb_regional_theatrical' &&
       typeof evidence.region === 'string' && /^[A-Z]{2}$/.test(evidence.region) && row.event_region === evidence.region) ||
-      (row.media_type === 'tv' && evidence?.date_source === 'tmdb_global_first_air' && evidence.region == null && row.event_region == null);
+      (row.media_type === 'tv' && isGlobalAirDate(evidence?.date_source) && evidence?.region == null && row.event_region == null);
     if (key && matchesSource && validEvent) {
       const ids = evidenceByIdentityDate.get(key) ?? [];
       ids.push(String(row.id));
@@ -65,7 +66,7 @@ export function buildCalendarReviewQueue(rows: ReviewQueueRow[], now: Date): Rev
     const identityUnverified = hasUnverifiedEditorialTmdbIdentity(row.origin, evidence) && !identityReview;
     const identityOnly = !!identityReview && 'identityOnly' in identityReview && identityReview.identityOnly;
     if (identityUnverified || (review && 'suppressTitleLink' in review && review.suppressTitleLink)) reasons.push('identity_unverified');
-    const globalPremiere = !identityUnverified && !identityOnly && evidence?.date_source === 'tmdb_global_first_air' && row.media_type === 'tv' && row.tmdb_id != null &&
+    const globalPremiere = !identityUnverified && !identityOnly && evidence != null && isGlobalAirDate(evidence.date_source) && row.media_type === 'tv' && row.tmdb_id != null &&
       evidence.source_url === `https://www.themoviedb.org/tv/${row.tmdb_id}`;
     const region = review?.type === 'regional' ? review.region : identityUnverified || identityOnly ? null : row.event_region;
     if (!region) reasons.push(globalPremiere ? 'global_premiere_local_unknown' : 'region_unknown');

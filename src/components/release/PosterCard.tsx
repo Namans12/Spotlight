@@ -79,7 +79,7 @@ export function PosterCard({
             }`}
             fallback={
           <div className="no-poster-stripes w-full h-full rounded-xl border border-dashed border-muted-foreground/40 flex flex-col items-center justify-center gap-1.5 text-muted-foreground px-2">
-            <ImageOff size={28} className="shrink-0" />
+            <ImageOff size={40} strokeWidth={1.5} className="shrink-0" />
             <span className="text-[10px] text-center leading-tight">No poster available</span>
           </div>
             }
@@ -96,7 +96,7 @@ export function PosterCard({
             aria-label="Not interested in this suggestion"
             className="absolute top-2 left-2 z-10 inline-flex items-center justify-center size-8 rounded-md bg-background/70 text-muted-foreground backdrop-blur-sm hover:bg-background/90 hover:text-foreground transition-all"
           >
-            <ThumbsDown size={12} />
+            <ThumbsDown size={16} />
           </button>
         )}
 
@@ -108,7 +108,7 @@ export function PosterCard({
           item.rating != null &&
           item.rating > 0 && (
             <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-background/80 text-[10px] font-semibold text-gold inline-flex items-center gap-0.5 leading-none backdrop-blur-sm">
-              <Star size={9} fill="currentColor" /> {item.rating.toFixed(1)}
+              <Star size={12} fill="currentColor" /> {item.rating.toFixed(1)}
             </div>
           )
         )}
@@ -143,13 +143,18 @@ export function PosterCard({
             {seasons} {seasons === 1 ? 'Season' : 'Seasons'}
           </span>
         )}
+        {/* The 44px target overflows a box the size of its icon, so it takes no
+            height and no more width than it shows. */}
+        {item.evidence && (
+          <span className="ml-auto flex h-0 w-4 shrink-0 items-center justify-center">
+            <ReleaseEvidence title={item.title} evidence={item.evidence} providers={item.providers ?? []} />
+          </span>
+        )}
       </div>
       {/* Its own line, always — folded into the row above it used to wrap in
           only when the combined text happened to overflow, so one card in a
           row would grow a second line while its neighbours didn't. */}
       {provider && <p className="mt-1 text-[11px] text-accent font-medium truncate">{provider}</p>}
-
-      {item.evidence && <div className="relative z-10"><ReleaseEvidence evidence={item.evidence} providers={item.providers ?? []} /></div>}
 
       {reason && <p className="mt-1 text-[11px] text-muted-foreground leading-snug line-clamp-2">{reason}</p>}
 
@@ -161,7 +166,7 @@ export function PosterCard({
           {onAddToWatchlist && (
             <ActionButton
               onClick={onAddToWatchlist}
-              icon={<Plus size={13} strokeWidth={2.5} />}
+              icon={<Plus size={16} />}
               label="Add"
               ariaLabel="Add to Watchlist"
               labelClassName="hidden @[8.5rem]:inline"
@@ -172,7 +177,7 @@ export function PosterCard({
           {onAddToWatchLater && (
             <ActionButton
               onClick={onAddToWatchLater}
-              icon={<Clock size={13} />}
+              icon={<Clock size={16} />}
               label=""
               ariaLabel="Add to Watch Later"
               className="flex-1 min-w-0 h-9 inline-flex items-center justify-center rounded-lg bg-secondary text-secondary-foreground hover:bg-card-hover"

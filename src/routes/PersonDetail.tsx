@@ -50,7 +50,7 @@ export default function PersonDetail() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <Loader2 className="animate-spin text-accent" size={28} />
+        <Loader2 className="animate-spin text-accent" size={20} />
       </div>
     );
   }
@@ -80,7 +80,7 @@ export default function PersonDetail() {
           <FallbackImage
             image={photo}
             className="w-full h-full object-cover"
-            fallback={<User size={32} className="text-muted-foreground" aria-hidden />}
+            fallback={<User size={40} strokeWidth={1.5} className="text-muted-foreground" aria-hidden />}
           />
         </div>
         <div className="min-w-0">
@@ -149,7 +149,7 @@ function BackButton({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
     >
-      <ArrowLeft size={14} className="shrink-0" /> Back
+      <ArrowLeft size={16} className="shrink-0" /> Back
     </button>
   );
 }

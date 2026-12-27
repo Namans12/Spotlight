@@ -32,10 +32,9 @@ export function TasteThumbs({ opinion, onSet, size = 'md', className = '' }: Tas
     e.stopPropagation();
   }, []);
 
-  const icon = size === 'sm' ? 12 : 13;
   const box =
     size === 'sm'
-      ? 'inline-flex items-center justify-center w-8 py-1.5 rounded-lg'
+      ? 'inline-flex items-center justify-center size-10 sm:size-control rounded-lg'
       : 'inline-flex items-center justify-center w-10 py-2 rounded-lg';
 
   return (
@@ -55,7 +54,7 @@ export function TasteThumbs({ opinion, onSet, size = 'md', className = '' }: Tas
             : 'bg-secondary text-secondary-foreground hover:bg-card-hover'
         }`}
       >
-        <ThumbsUp size={icon} fill={opinion === true ? 'currentColor' : 'none'} className="shrink-0" />
+        <ThumbsUp size={16} fill={opinion === true ? 'currentColor' : 'none'} className="shrink-0" />
       </button>
       <button
         type="button"
@@ -72,7 +71,7 @@ export function TasteThumbs({ opinion, onSet, size = 'md', className = '' }: Tas
             : 'bg-secondary text-secondary-foreground hover:bg-card-hover'
         }`}
       >
-        <ThumbsDown size={icon} fill={opinion === false ? 'currentColor' : 'none'} className="shrink-0" />
+        <ThumbsDown size={16} fill={opinion === false ? 'currentColor' : 'none'} className="shrink-0" />
       </button>
     </div>
   );

@@ -21,7 +21,7 @@ export function AddToListDialog({ movie, lists, onAdd, onClose }: AddToListDialo
             <p className="text-xs text-muted-foreground truncate mb-4">{movie.title}</p>
             {lists.length === 0 ? (
               <div className="flex flex-col items-center py-6 text-muted-foreground">
-                <FolderOpen size={28} className="mb-2 opacity-40 shrink-0" />
+                <FolderOpen size={40} strokeWidth={1.5} className="mb-2 opacity-40 shrink-0" />
                 <p className="text-sm">No lists yet. Create one first!</p>
               </div>
             ) : (
@@ -35,7 +35,7 @@ export function AddToListDialog({ movie, lists, onAdd, onClose }: AddToListDialo
                     }}
                     className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-secondary text-sm text-foreground transition-colors inline-flex items-center gap-2.5 leading-none"
                   >
-                    <FolderOpen size={14} className="text-muted-foreground shrink-0" />
+                    <FolderOpen size={16} className="text-muted-foreground shrink-0" />
                     {list.name}
                   </button>
                 ))}

@@ -6,6 +6,9 @@ import { RowListSkeleton } from '@/components/release/PosterGridSkeleton';
 import { FallbackImage } from '@/components/ui/fallback-image';
 import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { Toolbar } from '@/components/layout/Toolbar';
+import { DetailsPopover } from '@/components/release/DetailsPopover';
+import { useWatchlistContext } from '@/contexts/watchlist-context';
+import { shortOrdinalDate } from '@/lib/utils';
 import { Segmented } from '@/components/ui/segmented';
 import { FilterSelect } from '@/components/ui/filter-select';
 import { useMediaScope } from '@/hooks/useMediaScope';
@@ -62,30 +65,14 @@ function dayLabel(dateStr: string): string {
   return d.toLocaleDateString('en-GB', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-function ordinal(day: number): string {
-  if (day % 10 === 1 && day !== 11) return `${day}st`;
-  if (day % 10 === 2 && day !== 12) return `${day}nd`;
-  if (day % 10 === 3 && day !== 13) return `${day}rd`;
-  return `${day}th`;
-}
-
-/** "13th Aug" — used only for the origin-date parenthetical, which sits next
- * to a title rather than under its own day header, so it needs the day
- * spelled out rather than relying on which section of the page it's in. */
-function shortOrdinalDate(dateStr: string): string {
-  const d = new Date(`${dateStr}T00:00:00`);
-  const month = d.toLocaleDateString('en-GB', { month: 'short' });
-  return `${ordinal(d.getDate())} ${month}`;
-}
-
 type KindFilter = 'all' | CalendarKind;
 
 const SECTIONS: { kind: CalendarKind; label: string; icon: React.ReactNode }[] = [
-  { kind: 'theatrical', label: 'In Cinemas', icon: <Popcorn size={14} /> },
-  { kind: 'streaming', label: 'Streaming', icon: <MonitorPlay size={14} /> },
-  { kind: 'tv_network', label: 'On TV', icon: <Tv size={14} /> },
-  { kind: 'global_premiere', label: 'Global premieres', icon: <Tv size={14} /> },
-  { kind: 'unknown', label: 'Release type unconfirmed', icon: <Film size={14} /> },
+  { kind: 'theatrical', label: 'In Cinemas', icon: <Popcorn size={20} /> },
+  { kind: 'streaming', label: 'Streaming', icon: <MonitorPlay size={20} /> },
+  { kind: 'tv_network', label: 'On TV', icon: <Tv size={20} /> },
+  { kind: 'global_premiere', label: 'New shows & seasons', icon: <Tv size={20} /> },
+  { kind: 'unknown', label: 'Release type unconfirmed', icon: <Film size={20} /> },
 ];
 
 /** Tabs, not filter chips: theatrical and OTT are two different questions
@@ -96,9 +83,17 @@ const TABS: { id: KindFilter; label: string }[] = [
   { id: 'theatrical', label: 'In Cinemas' },
   { id: 'streaming', label: 'Streaming' },
   { id: 'tv_network', label: 'On TV' },
-  { id: 'global_premiere', label: 'Global premieres' },
+  { id: 'global_premiere', label: 'New shows & seasons' },
   { id: 'unknown', label: 'Unconfirmed type' },
 ];
+
+/** Where to find it, said only as strongly as the source allows. */
+function placeText(entry: CalendarEntryDTO): string {
+  if (entry.platforms?.length) return entry.platforms.join(', ');
+  if (entry.platform) return entry.platform;
+  if (entry.listedIn?.length && entry.seasonPremiere) return `Earlier seasons on ${entry.listedIn.join(', ')}`;
+  return entry.networks?.join(', ') ?? '';
+}
 
 function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number | null }) {
   const [checkAvailability, setCheckAvailability] = useState(false);
@@ -108,92 +103,90 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
     enabled: checkAvailability && entry.mediaType === 'tv' && entry.tmdbId != null,
     staleTime: 0, retry: false,
   });
-  const poster = tmdbPoster(entry.posterUrl, 36); // box is w-9 = 36px
-  const body = (
-    <div className="flex items-center gap-3 p-3">
-      {/* Poster once the TMDB backfill has resolved the row; the icon tile is
-          the fallback for rows that never matched confidently. */}
-      <FallbackImage
-        image={poster}
-        loading="lazy"
-        className="w-9 h-[54px] rounded-lg object-cover bg-secondary shrink-0"
-        fallback={
-        <div className="no-poster-stripes w-9 h-[54px] rounded-lg border border-dashed border-muted-foreground/40 flex items-center justify-center shrink-0 text-muted-foreground">
-          {entry.kind === 'theatrical' ? (
-            <Popcorn size={16} />
-          ) : entry.mediaType === 'tv' ? (
-            <Tv size={16} />
-          ) : (
-            <Film size={16} />
-          )}
-        </div>
-        }
-      />
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-foreground line-clamp-2">{entry.title}</p>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground mt-0.5">
-          {(entry.platforms?.length ? entry.platforms.join(', ') : entry.platform) && <span>{entry.platforms?.length ? entry.platforms.join(', ') : entry.platform}</span>}
-          {entry.kind === 'theatrical' && <span>Theatrical</span>}
-          {(entry.dateConflict || entry.kind === 'unknown') && <span>Date to be confirmed</span>}
-          {entry.seasonPremiere && <span className="shrink-0">Season {entry.seasonPremiere.season} premiere</span>}
-          {entry.mediaType === 'tv' && seasons != null && (
-            <span className="shrink-0">
-              {seasons} {seasons === 1 ? 'Season' : 'Seasons'}
-            </span>
-          )}
-          {entry.language && <span className="shrink-0">{languageName(entry.language)}</span>}
-          {entry.originRegion && entry.originReleaseDate && (
-            <span className="shrink-0">
-              ({entry.originRegion}: {shortOrdinalDate(entry.originReleaseDate)})
-            </span>
-          )}
-        </div>
-      </div>
-      {entry.rating != null && (
-        <span className="inline-flex items-center gap-0.5 text-xs text-gold font-semibold shrink-0">
-          <Star size={11} fill="currentColor" /> {entry.rating.toFixed(1)}
-        </span>
-      )}
-    </div>
-  );
-
+  const poster = tmdbPoster(entry.posterUrl, 40);
+  const place = placeText(entry);
   const offers = entry.tmdbId && entry.mediaType ? query.data?.availability?.[providerKey(entry.mediaType, entry.tmdbId)] : undefined;
   const offerNames = [...new Set((offers ?? []).map(offer => offer.provider))];
   const offerTypes: Record<string, string[]> = {};
   for (const offer of offers ?? []) offerTypes[offer.provider] = [...new Set([...(offerTypes[offer.provider] ?? []), offer.type])];
-  return <div className="rounded-xl border border-border bg-card transition-colors duration-200 hover:border-accent/30">
-    {entry.tmdbId && entry.mediaType ? <Link to={`/title/${entry.mediaType}/${entry.tmdbId}`} className="block rounded-xl transition-colors hover:bg-card-hover">{body}</Link> : body}
-    <details className="border-t border-border/60 px-3 py-1 text-xs text-muted-foreground"><summary className="cursor-pointer py-1">Release details</summary>
-    <p>{entry.seasonPremiere ? `${entry.seasonPremiere.coverage} · Local date and availability unknown` : entry.kind === 'unknown' ? 'Release type unknown' : entry.kind === 'theatrical' ? 'Theatrical' : entry.kind === 'streaming' ? providerDetails(entry.platforms ?? [], entry.availabilityTypes) : 'TV premiere'}</p>
-    <p>Source: {entry.source || 'unknown'} · Region: {entry.region || 'unknown'} · {evidenceDate(entry.observedAt)}</p>
-    {entry.additionalSources?.map((item, index) => {
-      const url = httpsSource(item.sourceUrl);
-      return <p key={`${item.source ?? ''}:${item.sourceUrl ?? ''}:${index}`} className="px-3 pb-2 text-xs text-muted-foreground">Additional source: {url ? <a className="underline" href={url} target="_blank" rel="noopener noreferrer">{item.source || 'source'}</a> : item.source || 'unknown'} · {evidenceDate(item.observedAt)}</p>;
-    })}
-    {(entry.reviewFreshness === 'stale' || entry.reviewFreshness === 'unknown') && <p className="px-3 pb-2 text-xs text-muted-foreground">{entry.reviewFreshness === 'stale' ? 'Source review may be stale; check the linked source.' : 'Source review age is unknown; check the linked source.'}</p>}
-    {entry.seasonPremiere && <p className="px-3 pb-2 text-xs text-muted-foreground">Announcement checked {entry.seasonPremiere.checkedAt}: <a className="underline" href={entry.seasonPremiere.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.seasonPremiere.source}</a></p>}
-    {entry.dateCorroboration && <p className="px-3 pb-2 text-xs text-muted-foreground">{entry.dateCorroboration.message} <a className="underline" href={entry.dateCorroboration.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.dateCorroboration.source}</a> · Checked {entry.dateCorroboration.checkedAt}</p>}
-    {entry.additionalCorroborations?.map((review, index) => {
-      const url = httpsSource(review.sourceUrl);
-      return <p key={`${review.sourceUrl}:${review.checkedAt}:${index}`} className="px-3 pb-2 text-xs text-muted-foreground">{review.message} {url ? <a className="underline" href={url} target="_blank" rel="noopener noreferrer">{review.source}</a> : review.source} · Checked {review.checkedAt}</p>;
-    })}
-    {entry.dateConflict && <p className="px-3 pb-2 text-xs text-muted-foreground">{entry.dateConflict.message} <a className="underline" href={entry.dateConflict.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.dateConflict.source}</a> · Checked {entry.dateConflict.checkedAt}</p>}
-    {entry.mediaType === 'tv' && entry.tmdbId != null && <div className="px-3 pb-2 text-xs text-muted-foreground">
-      <button type="button" className="underline" onClick={() => { if (checkAvailability) void query.refetch(); else setCheckAvailability(true); }}>
-        {checkAvailability ? 'Check India availability again' : 'Check current India availability'}
-      </button>
-      {checkAvailability && <p role="status" className="mt-1">
-        {query.isFetching ? 'Checking current listings…' : query.isError || offers === undefined ? 'Could not check listings; availability is unknown.' :
-          offers.length ? `Currently reported in India: ${providerDetails(offerNames, offerTypes)}.` : 'No India listings reported; availability is unknown.'}
-        {' '}Source: TMDB / JustWatch; results may be cached and do not confirm this date or a specific season.
-      </p>}
-      {checkAvailability && Boolean(offers?.length) && entry.tmdbId && query.data?.watchLinks?.[providerKey('tv', entry.tmdbId)] && <a
-        href={query.data.watchLinks[providerKey('tv', entry.tmdbId)]} target="_blank" rel="noopener noreferrer" className="underline">
-        Open TMDB watch options
-      </a>}
-    </div>}
-    </details>
-  </div>;
+
+  return (
+    <div className="relative flex items-center gap-3 rounded-xl border border-border bg-card p-2 pr-1 transition-colors duration-200 hover:border-accent/30 hover:bg-card-hover">
+      <FallbackImage
+        image={poster}
+        loading="lazy"
+        className="h-[60px] w-10 shrink-0 rounded-lg bg-secondary object-cover"
+        fallback={
+          <div className="no-poster-stripes grid h-[60px] w-10 shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground">
+            {entry.kind === 'theatrical' ? <Popcorn size={20} /> : entry.mediaType === 'tv' ? <Tv size={20} /> : <Film size={20} />}
+          </div>
+        }
+      />
+      <div className="min-w-0 flex-1">
+        <p className="line-clamp-2 text-sm font-medium text-foreground">
+          {entry.tmdbId && entry.mediaType ? (
+            // Stretched over the card, so all of it opens the title except the details button.
+            <Link
+              to={`/title/${entry.mediaType}/${entry.tmdbId}`}
+              className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring"
+            >
+              {entry.title}
+            </Link>
+          ) : entry.title}
+        </p>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+          {entry.seasonPremiere && <span className="shrink-0 font-semibold text-accent">Season {entry.seasonPremiere.season} premiere</span>}
+          {(entry.dateConflict || entry.kind === 'unknown') && <span className="shrink-0">Date to be confirmed</span>}
+          {place && <span className="max-w-full truncate">{place}</span>}
+          {entry.mediaType === 'tv' && seasons != null && !entry.seasonPremiere && (
+            <span className="shrink-0">{seasons} {seasons === 1 ? 'Season' : 'Seasons'}</span>
+          )}
+          {entry.language && <span className="shrink-0">{languageName(entry.language)}</span>}
+          {entry.originRegion && entry.originReleaseDate && (
+            <span className="shrink-0">({entry.originRegion}: {shortOrdinalDate(entry.originReleaseDate)})</span>
+          )}
+        </div>
+        {Boolean(entry.cast?.length) && <p className="truncate text-[11px] text-muted-foreground">{entry.cast!.join(', ')}</p>}
+      </div>
+      {entry.rating != null && (
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-gold">
+          <Star size={12} fill="currentColor" /> {entry.rating.toFixed(1)}
+        </span>
+      )}
+      <DetailsPopover label={`Release details for ${entry.title}`}>
+        <p>{entry.seasonPremiere ? `${entry.seasonPremiere.coverage} · Local date and availability unknown` : entry.kind === 'unknown' ? 'Release type unknown' : entry.kind === 'theatrical' ? 'Theatrical' : entry.kind === 'streaming' ? providerDetails(entry.platforms ?? [], entry.availabilityTypes) : 'TV premiere'}</p>
+        {Boolean(entry.networks?.length) && <p>Original network: {entry.networks!.join(', ')}</p>}
+        {Boolean(entry.listedIn?.length) && <p>Listed in India on {entry.listedIn!.join(', ')} (JustWatch via TMDB). This may not cover the new episodes.</p>}
+        <p>Source: {entry.source || 'unknown'} · Region: {entry.region || 'unknown'} · {evidenceDate(entry.observedAt)}</p>
+        {entry.additionalSources?.map((item, index) => {
+          const url = httpsSource(item.sourceUrl);
+          return <p key={`${item.source ?? ''}:${item.sourceUrl ?? ''}:${index}`}>Additional source: {url ? <a className="underline" href={url} target="_blank" rel="noopener noreferrer">{item.source || 'source'}</a> : item.source || 'unknown'} · {evidenceDate(item.observedAt)}</p>;
+        })}
+        {(entry.reviewFreshness === 'stale' || entry.reviewFreshness === 'unknown') && <p>{entry.reviewFreshness === 'stale' ? 'Source review may be stale; check the linked source.' : 'Source review age is unknown; check the linked source.'}</p>}
+        {entry.seasonPremiere && <p>Date checked {entry.seasonPremiere.checkedAt}: <a className="underline" href={entry.seasonPremiere.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.seasonPremiere.source}</a></p>}
+        {entry.dateCorroboration && <p>{entry.dateCorroboration.message} <a className="underline" href={entry.dateCorroboration.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.dateCorroboration.source}</a> · Checked {entry.dateCorroboration.checkedAt}</p>}
+        {entry.additionalCorroborations?.map((review, index) => {
+          const url = httpsSource(review.sourceUrl);
+          return <p key={`${review.sourceUrl}:${review.checkedAt}:${index}`}>{review.message} {url ? <a className="underline" href={url} target="_blank" rel="noopener noreferrer">{review.source}</a> : review.source} · Checked {review.checkedAt}</p>;
+        })}
+        {entry.dateConflict && <p>{entry.dateConflict.message} <a className="underline" href={entry.dateConflict.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.dateConflict.source}</a> · Checked {entry.dateConflict.checkedAt}</p>}
+        {entry.mediaType === 'tv' && entry.tmdbId != null && <div>
+          <button type="button" className="underline" onClick={() => { if (checkAvailability) void query.refetch(); else setCheckAvailability(true); }}>
+            {checkAvailability ? 'Check India availability again' : 'Check current India availability'}
+          </button>
+          {checkAvailability && <p role="status" className="mt-1">
+            {query.isFetching ? 'Checking current listings…' : query.isError || offers === undefined ? 'Could not check listings; availability is unknown.' :
+              offers.length ? `Currently reported in India: ${providerDetails(offerNames, offerTypes)}.` : 'No India listings reported; availability is unknown.'}
+            {' '}Source: TMDB / JustWatch; results may be cached and do not confirm this date or a specific season.
+          </p>}
+          {checkAvailability && Boolean(offers?.length) && entry.tmdbId && query.data?.watchLinks?.[providerKey('tv', entry.tmdbId)] && <a
+            href={query.data.watchLinks[providerKey('tv', entry.tmdbId)]} target="_blank" rel="noopener noreferrer" className="underline">
+            Open TMDB watch options
+          </a>}
+        </div>}
+      </DetailsPopover>
+    </div>
+  );
 }
 
 function DayGroups({ entries, seasonsFor }: { entries: CalendarEntryDTO[]; seasonsFor: SeasonsLookup }) {
@@ -227,11 +220,11 @@ function DayGroups({ entries, seasonsFor }: { entries: CalendarEntryDTO[]; seaso
         </button>
       )}
       {visibleDays.map((day) => (
-        <div key={day} className="space-y-2">
-          <h3 className={`text-xs font-semibold uppercase tracking-wide ${day === now ? 'text-accent' : 'text-muted-foreground'}`}>
+        <div key={day} className="space-y-2 lg:grid lg:grid-cols-[6rem_1fr] lg:items-start lg:space-y-0">
+          <h3 className={`lg:pt-3 text-xs font-semibold uppercase tracking-wide ${day === now ? 'text-accent' : 'text-muted-foreground'}`}>
             {day === now ? `Today, ${dayLabel(day)}` : dayLabel(day)}
           </h3>
-          <div className="space-y-1.5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-2">
             {groups.get(day)!.map((entry, i) => (
               <EntryRow
                 key={`${entry.title}-${i}`}
@@ -242,6 +235,30 @@ function DayGroups({ entries, seasonsFor }: { entries: CalendarEntryDTO[]; seaso
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** One kind of release, led by the ones most people would know. */
+function ReleaseSection({ entries, seasonsFor, showAll }: { entries: CalendarEntryDTO[]; seasonsFor: SeasonsLookup; showAll: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const leading = entries.filter((entry) => entry.prominence !== 'minor');
+  const smaller = entries.length - leading.length;
+  const open = expanded || (showAll && leading.length === 0);
+  const visible = open ? entries : leading;
+  return (
+    <div className="space-y-4">
+      {visible.length > 0 && <DayGroups entries={visible} seasonsFor={seasonsFor} />}
+      {smaller > 0 && (expanded || !open) && (
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          aria-expanded={expanded}
+          className="h-10 rounded-lg bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-card-hover sm:h-control"
+        >
+          {expanded ? 'Hide' : 'Show'} {smaller} smaller {smaller === 1 ? 'release' : 'releases'}
+        </button>
+      )}
     </div>
   );
 }
@@ -283,7 +300,12 @@ export default function Calendar() {
   // The topbar's Movies/Shows scope narrows the calendar too. Rows whose media
   // type was never resolved stay visible under "All" only, rather than being
   // silently dropped from both halves of the split.
-  const allEntries = data?.entries ?? [];
+  // A title someone saved is never a "smaller release" to them.
+  const wl = useWatchlistContext();
+  const saved = new Set([...wl.watchlist, ...wl.watchLater].map((item) => providerKey(item.mediaType, item.id)));
+  const allEntries = (data?.entries ?? []).map((entry): CalendarEntryDTO =>
+    entry.prominence === 'minor' && entry.tmdbId && entry.mediaType && saved.has(providerKey(entry.mediaType, entry.tmdbId))
+      ? { ...entry, prominence: 'main' } : entry);
   const scopedEntries = mediaType === 'all' ? allEntries : allEntries.filter((e) => e.mediaType === mediaType);
 
   // Options come from the media-scoped list (not yet language-filtered) so
@@ -409,12 +431,9 @@ export default function Calendar() {
         </ScrollStrip>
       </Toolbar>
 
-      <div className="flex items-baseline gap-2">
-        <h1 className="font-display text-xl font-bold text-foreground">{monthLabel(month)}</h1>
-        <span className="text-xs text-muted-foreground">
-          {kind === 'all' ? 'All releases' : TABS.find((t) => t.id === kind)?.label}
-        </span>
-      </div>
+      <h1 className="sr-only">
+        {monthLabel(month)}: {kind === 'all' ? 'all releases' : TABS.find((t) => t.id === kind)?.label}
+      </h1>
 
       {isLoading && (
         <RowListSkeleton label="Loading calendar" />
@@ -444,6 +463,7 @@ export default function Calendar() {
         visibleSections.map((section) => {
           const sectionEntries = entries.filter((e) => e.kind === section.kind);
           if (sectionEntries.length === 0) return null;
+          const leading = sectionEntries.filter((e) => e.prominence !== 'minor').length;
           return (
             <section key={section.kind} className="space-y-3">
               <div className="flex items-center gap-2 pt-2">
@@ -451,10 +471,10 @@ export default function Calendar() {
                 <h3 className="font-display text-sm font-bold uppercase tracking-wide text-foreground">
                   {section.label}
                 </h3>
-                <span className="text-xs text-muted-foreground">{sectionEntries.length}</span>
+                <span className="text-xs text-muted-foreground">{leading || sectionEntries.length}</span>
                 <span className="flex-1 h-px bg-border ml-1" />
               </div>
-              <DayGroups entries={sectionEntries} seasonsFor={seasonsFor} />
+              <ReleaseSection entries={sectionEntries} seasonsFor={seasonsFor} showAll={kind !== 'all'} />
             </section>
           );
         })}

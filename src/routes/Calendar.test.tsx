@@ -42,6 +42,16 @@ function entry(overrides: Partial<CalendarEntryDTO>): CalendarEntryDTO {
   };
 }
 
+async function openDetails(title: string) {
+  await userEvent.setup().click(await screen.findByRole('button', { name: `Release details for ${title}` }));
+}
+
+vi.mock('@/contexts/watchlist-context', async () => {
+  const { watchlistStub } = await import('@/test/watchlistStub');
+  return { useWatchlistContext: () => watchlistStub };
+});
+import { resetWatchlistStub, watchlistStub } from '@/test/watchlistStub';
+
 /** Toolbar portals its children into a node ToolbarOutlet provides — without
  * both, everything Calendar renders into <Toolbar> (the language filter
  * included) silently renders nothing. */
@@ -60,6 +70,7 @@ function renderCalendar(initialEntries = ['/calendar?month=2026-08']) {
 }
 
 beforeEach(() => {
+  resetWatchlistStub();
   vi.mocked(fetchCalendarMonth).mockReset();
   vi.mocked(fetchSeasonsBatch).mockReset().mockResolvedValue({});
 });
@@ -69,7 +80,9 @@ describe('Calendar language display and filter', () => {
     vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'Unconfirmed film', kind: 'unknown', isTheatrical: false, region: null })] });
     renderCalendar();
     expect(await screen.findByText('Unconfirmed film')).toBeInTheDocument();
+    await openDetails('Unconfirmed film');
     expect(screen.getByText(/Release type unknown/)).toBeInTheDocument();
+    await userEvent.setup().keyboard('{Escape}');
     await userEvent.setup().click(screen.getByRole('tab', { name: 'In Cinemas' }));
     expect(screen.queryByText('Unconfirmed film')).not.toBeInTheDocument();
   });
@@ -245,6 +258,7 @@ describe('Calendar event details', () => {
       additionalCorroborations: [{ message: 'Cinema date announced.', source: 'Cinema', sourceUrl: 'https://example.com/cinema', checkedAt: '2026-08-02' },
         { message: 'Untrusted review.', source: 'Untrusted review source', sourceUrl: 'javascript:alert(1)', checkedAt: '2026-08-03' }] })] });
     renderCalendar();
+    await openDetails('Corroborated event');
     expect(await screen.findByText(/Cinema date announced/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Cinema' })).toHaveAttribute('href', 'https://example.com/cinema');
     expect(screen.getByText(/Checked 2026-08-02/)).toBeInTheDocument();
@@ -253,6 +267,7 @@ describe('Calendar event details', () => {
   it('warns when a source review is stale', async () => {
     vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'Old review', reviewFreshness: 'stale' })] });
     renderCalendar();
+    await openDetails('Old review');
     expect(await screen.findByText('Source review may be stale; check the linked source.')).toBeInTheDocument();
   });
   it('displays the scope and source of a corroborated theatrical date', async () => {
@@ -261,6 +276,7 @@ describe('Calendar event details', () => {
         source: 'Cinema United', sourceUrl: 'https://cinemaunited.org/release-calendar/', checkedAt: '2026-11-10' },
     })] });
     renderCalendar();
+    await openDetails('Reviewed release');
     expect(await screen.findByText(/North American schedule; local date unconfirmed/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Cinema United' })).toHaveAttribute('href', 'https://cinemaunited.org/release-calendar/');
     expect(screen.getByText(/Region: unknown/)).toBeInTheDocument();
@@ -270,6 +286,7 @@ describe('Calendar event details', () => {
       additionalSources: [{ source: 'TMDB', sourceUrl: 'https://www.themoviedb.org/movie/1', observedAt: '2026-08-01T00:00:00Z' },
         { source: 'Untrusted', sourceUrl: 'javascript:alert(1)', observedAt: null }] })] });
     renderCalendar();
+    await openDetails('Multiple sources');
     expect(await screen.findByRole('link', { name: 'TMDB' })).toHaveAttribute('href', 'https://www.themoviedb.org/movie/1');
     expect(screen.getByText(/Additional source: Untrusted/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Untrusted' })).not.toBeInTheDocument();
@@ -280,6 +297,7 @@ describe('Calendar event details', () => {
         sourceUrl: 'https://example.com/studio', checkedAt: '2026-11-10' },
     })] });
     renderCalendar();
+    await openDetails('Reviewed film');
     expect(await screen.findByText(/Date needs review/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Studio' })).toHaveAttribute('href', 'https://example.com/studio');
     expect(screen.getByText(/Region: unknown/)).toBeInTheDocument();
@@ -292,6 +310,7 @@ describe('Calendar event details', () => {
     })] });
     renderCalendar();
     expect(await screen.findByText('Season 3 premiere')).toBeInTheDocument();
+    await openDetails('Reviewed show');
     expect(screen.getByText(/Local date and availability unknown/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Amazon' })).toHaveAttribute('href', 'https://example.com/announcement');
   });
@@ -302,6 +321,7 @@ describe('Calendar event details', () => {
     })] });
     renderCalendar();
     expect(await screen.findByText('Netflix, ZEE5')).toBeInTheDocument();
+    await openDetails('Shared event');
     expect(screen.getByText(/Region: unknown/)).toBeInTheDocument();
   });
 
@@ -313,6 +333,7 @@ describe('Calendar event details', () => {
       availability: { 'tv:123': [{ provider: 'Netflix', type: 'subscription' }, { provider: 'Apple TV Store', type: 'rent' }] },
       watchLinks: { 'tv:123': 'https://www.themoviedb.org/tv/123-show/watch?locale=IN' } });
     const user = userEvent.setup(); renderCalendar();
+    await openDetails('Global show');
     await user.click(await screen.findByRole('button', { name: 'Check current India availability' }));
     expect(await screen.findByText(/Currently reported in India: Netflix \(subscription\).*Apple TV Store \(rent\)/)).toBeInTheDocument();
     expect(screen.getByText(/do not confirm this date or a specific season/)).toBeInTheDocument();
@@ -325,6 +346,7 @@ describe('Calendar event details', () => {
     })] });
     vi.mocked(fetchProvidersBatch).mockResolvedValue({ providers: {}, runtimes: {}, genres: {}, availability: {} });
     const user = userEvent.setup(); renderCalendar();
+    await openDetails('Unknown show');
     await user.click(await screen.findByRole('button', { name: 'Check current India availability' }));
     expect(await screen.findByText(/Could not check listings; availability is unknown/)).toBeInTheDocument();
   });
@@ -361,5 +383,59 @@ describe('Calendar with nothing to show', () => {
     await waitFor(() => expect(fetchCalendarMonth).toHaveBeenCalledWith(thisMonth));
     expect(await screen.findByText('Some Release')).toBeInTheDocument();
     expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+  });
+});
+
+describe('Calendar smaller releases', () => {
+  const entries = [
+    entry({ title: 'Big Film', tmdbId: 1, prominence: 'main', cast: ['Lead Actor', 'Second Actor'] }),
+    entry({ title: 'Little Film', tmdbId: 2, prominence: 'minor' }),
+    entry({ title: 'Tiny Film', tmdbId: 3, prominence: 'minor' }),
+  ];
+
+  it('leads with the notable ones and opens the rest on request', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries });
+    const user = userEvent.setup();
+    renderCalendar();
+    expect(await screen.findByText('Big Film')).toBeInTheDocument();
+    expect(screen.getByText('Lead Actor, Second Actor')).toBeInTheDocument();
+    expect(screen.queryByText('Little Film')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show 2 smaller releases' }));
+    expect(screen.getByText('Little Film')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Hide 2 smaller releases' }));
+    expect(screen.queryByText('Tiny Film')).not.toBeInTheDocument();
+  });
+
+  it('never tucks away a title the viewer saved', async () => {
+    watchlistStub.watchlist = [{ id: 2, mediaType: 'movie' }] as typeof watchlistStub.watchlist;
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries });
+    renderCalendar();
+    expect(await screen.findByText('Little Film')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show 1 smaller release' })).toBeInTheDocument();
+  });
+
+  it('opens them when the chosen tab has nothing else', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: entries.slice(1) });
+    renderCalendar(['/calendar?month=2026-08&kind=theatrical']);
+    expect(await screen.findByText('Little Film')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /smaller/ })).not.toBeInTheDocument();
+  });
+
+  it('shows everything for a month no sync has judged', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: entries.map(e => ({ ...e, prominence: null })) });
+    renderCalendar();
+    expect(await screen.findByText('Tiny Film')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /smaller/ })).not.toBeInTheDocument();
+  });
+
+  it('names earlier seasons\' service without claiming the new one', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'Back Again', mediaType: 'tv', kind: 'global_premiere',
+      isTheatrical: false, region: null, networks: ['HBO'], listedIn: ['JioHotstar'],
+      seasonPremiere: { season: 4, coverage: 'First airs anywhere', source: 'TMDB', sourceUrl: 'https://www.themoviedb.org/tv/1', checkedAt: '2026-08-01' } })] });
+    renderCalendar();
+    expect(await screen.findByText('Season 4 premiere')).toBeInTheDocument();
+    expect(screen.getByText('Earlier seasons on JioHotstar')).toBeInTheDocument();
+    await openDetails('Back Again');
+    expect(screen.getByText(/may not cover the new episodes/)).toBeInTheDocument();
   });
 });

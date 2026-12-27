@@ -10,6 +10,9 @@ export function WebMcpBridge() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
+    // The in-page chat is gone. Anyone who tried it left a provider key in this
+    // browser, and there is no longer a screen that would let them remove it.
+    try { localStorage.removeItem('spotlight:agent-openai-key'); } catch { /* storage blocked */ }
     const controller = new AbortController();
     registerSpotlightTools(queryClient, controller.signal);
     return () => controller.abort();

@@ -18,6 +18,8 @@ import {
   Sparkles,
   Swords,
   LogIn,
+  Info,
+  Trophy,
 } from 'lucide-react';
 
 interface NavItem {
@@ -38,24 +40,24 @@ function useNavGroups(): { heading: string; items: NavItem[] }[] {
     {
       heading: 'Discover',
       items: [
-        { to: '/', label: 'Home', icon: <HomeIcon size={18} />, end: true },
-        { to: '/calendar', label: 'Calendar', icon: <CalendarDays size={18} /> },
-        { to: '/browse', label: 'Browse', icon: <Compass size={18} /> },
-        { to: '/search', label: 'Search', icon: <Search size={18} /> },
-        { to: '/tonight', label: 'Tonight', icon: <Sparkles size={18} /> },
-        { to: '/duel', label: "Can't decide", icon: <Swords size={18} /> },
+        { to: '/', label: 'Home', icon: <HomeIcon size={20} />, end: true },
+        { to: '/calendar', label: 'Calendar', icon: <CalendarDays size={20} /> },
+        { to: '/browse', label: 'Browse', icon: <Compass size={20} /> },
+        { to: '/search', label: 'Search', icon: <Search size={20} /> },
+        { to: '/tonight', label: 'Tonight', icon: <Sparkles size={20} /> },
+        { to: '/duel', label: "Can't decide", icon: <Swords size={20} /> },
       ],
     },
     {
       heading: 'My Library',
       items: [
-        { to: '/list/watchlist', label: 'Watchlist', icon: <List size={18} />, count: wl.watchlist.length },
-        { to: '/list/later', label: 'Watch Later', icon: <Clock size={18} />, count: wl.watchLater.length },
-        { to: '/list/watched', label: 'Watched', icon: <Eye size={18} />, count: wl.watched.length },
-        { to: '/list/lists', label: 'Lists', icon: <FolderOpen size={18} />, count: wl.customLists.length },
+        { to: '/list/watchlist', label: 'Watchlist', icon: <List size={20} />, count: wl.watchlist.length },
+        { to: '/list/later', label: 'Watch Later', icon: <Clock size={20} />, count: wl.watchLater.length },
+        { to: '/list/watched', label: 'Watched', icon: <Eye size={20} />, count: wl.watched.length },
+        { to: '/list/lists', label: 'Lists', icon: <FolderOpen size={20} />, count: wl.customLists.length },
         // No count: a year in review is one page, and a badge reading "0"
         // beside it would be the first thing it said about your year.
-        { to: '/wrapped', label: 'Your year', icon: <Sparkles size={18} /> },
+        { to: '/wrapped', label: 'Your year', icon: <Trophy size={20} /> },
       ],
     },
   ];
@@ -181,11 +183,15 @@ function SidebarBody({ expanded, onNavigate }: { expanded: boolean; onNavigate?:
             className="flex h-rail-item w-full items-center gap-3 overflow-hidden rounded-lg bg-accent pr-3 text-sm font-semibold text-accent-foreground transition-all hover:brightness-110"
           >
             <span className="grid place-items-center size-rail-item shrink-0">
-              <LogIn size={18} />
+              <LogIn size={20} />
             </span>
             <span className="truncate">Sign in</span>
           </NavLink>
       </div>}
+
+      <div className="shrink-0 px-4 pb-4">
+        <SidebarLink item={{ to: '/credits', label: 'Credits', icon: <Info size={20} /> }} expanded={expanded} onNavigate={onNavigate} />
+      </div>
     </div>
   );
 }

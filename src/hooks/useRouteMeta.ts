@@ -5,6 +5,7 @@ import { applyPageMeta, siteUrl } from './useDocumentMeta';
 
 const APP_TITLES: Record<string, string> = {
   '/login': 'Sign in | Spotlight',
+  '/credits': 'Credits | Spotlight',
   '/list': 'My List | Spotlight',
   '/list/watchlist': 'Watchlist | Spotlight',
   '/list/later': 'Watch Later | Spotlight',

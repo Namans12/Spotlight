@@ -944,3 +944,55 @@ describe('calendar event identity', () => {
     expect(String(sql.mock.calls[1][0].join('?'))).toContain("evidence->>'source_url'");
   });
 });
+
+describe('what leads the month', () => {
+  const film = (overrides: Record<string, unknown> = {}, signals: Record<string, unknown> | null = null, evidence: Record<string, unknown> = {}) =>
+    editorial({ origin: 'tmdb_upcoming', platform_or_distributor: null, source: 'TMDB', source_url: `https://www.themoviedb.org/movie/${overrides.tmdb_id ?? 1}`,
+      evidence: { region: 'IN', date_source: 'tmdb_regional_theatrical', source_url: `https://www.themoviedb.org/movie/${overrides.tmdb_id ?? 1}`,
+        observed_at: '2026-11-09T00:00:00Z', ...(signals && { signals }), ...evidence }, ...overrides });
+  const season = (id: number, number: number, date: string, evidence: Record<string, unknown> = {}) =>
+    editorial({ id, origin: 'tmdb_upcoming', tmdb_id: 7, media_type: 'tv', entry_type: 'Show', title: 'Back Again', release_date: date,
+      platform_or_distributor: null, event_region: null, source: 'TMDB', source_url: 'https://www.themoviedb.org/tv/7',
+      evidence: { region: null, date_source: 'tmdb_global_season_air', source_url: 'https://www.themoviedb.org/tv/7', season_number: number,
+        observed_at: '2026-11-09T00:00:00Z', signals: { notable: true, networks: ['Netflix'], listed_in_india: ['Netflix'], cast: [] }, ...evidence } });
+  const month = (rows: unknown[]) => getCalendarMonth(db([], rows) as unknown as postgres.Sql, '2026-11', 'IN');
+
+  it('passes on what the sync decided, with the cast', async () => {
+    const entries = await month([film({ tmdb_id: 1 }, { notable: true, cast: ['Lead'] }), film({ id: 2, tmdb_id: 2, title: 'Other' }, { notable: false, cast: [] })]);
+    expect(entries.map((e) => [e.prominence, e.cast])).toEqual([['minor', []], ['main', ['Lead']]]);
+  });
+
+  it('leaves a month alone until a sync has judged it', async () => {
+    const [entry] = await month([film()]);
+    expect(entry.prominence).toBeNull();
+  });
+
+  it('puts a TMDB listing the sync no longer returns with the smaller ones, but not an editorial one', async () => {
+    const entries = await month([film({}, { notable: true }), film({ id: 2, tmdb_id: 2, title: 'Dropped' }),
+      editorial({ id: 3, tmdb_id: 3, title: 'Seeded', origin: 'csv_seed', evidence: null, event_region: null })]);
+    expect(Object.fromEntries(entries.map((e) => [e.title, e.prominence]))).toEqual({ Title: 'main', Dropped: 'minor', Seeded: 'main' });
+  });
+
+  it('hides a listing TMDB deleted, and one that is blocked', async () => {
+    expect(await month([film({}, null, { tmdb_missing_since: '2026-11-08T00:00:00Z' })])).toEqual([]);
+    expect(await month([film({ tmdb_id: 1721244 })])).toEqual([]);
+    expect(await month([film({ title: 'Example Refund Support Number' })])).toEqual([]);
+  });
+
+  it('shows a new season as one, without claiming where it streams', async () => {
+    const [entry] = await month([season(1, 4, '2026-11-20')]);
+    expect(entry).toMatchObject({ kind: 'global_premiere', evidenceStatus: 'global', region: null, platforms: [], prominence: 'main',
+      networks: ['Netflix'], listedIn: ['Netflix'], seasonPremiere: { season: 4, source: 'TMDB', checkedAt: '2026-11-09' } });
+  });
+
+  it('keeps two seasons of one show apart', async () => {
+    const entries = await month([season(1, 4, '2026-11-02'), season(2, 5, '2026-11-27')]);
+    expect(entries.map((e) => e.seasonPremiere?.season)).toEqual([4, 5]);
+  });
+
+  it('keeps the stronger verdict when two observations of one event merge', async () => {
+    const entries = await month([film({ id: 1 }, { notable: false }), film({ id: 2 }, { notable: true, cast: ['Lead'] })]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].prominence).toBe('main');
+  });
+});

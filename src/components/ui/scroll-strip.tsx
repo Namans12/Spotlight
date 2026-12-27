@@ -76,12 +76,12 @@ export function ScrollStrip({ children, className, arrows = false, label }: Scro
       {strip}
       {more.start && (
         <button type="button" onClick={() => scroll(-1)} aria-label={`Scroll ${label ?? 'row'} back`} className={cn(arrowClass, '-left-3')}>
-          <ChevronLeft size={18} />
+          <ChevronLeft size={20} />
         </button>
       )}
       {more.end && (
         <button type="button" onClick={() => scroll(1)} aria-label={`Scroll ${label ?? 'row'} forward`} className={cn(arrowClass, '-right-3')}>
-          <ChevronRight size={18} />
+          <ChevronRight size={20} />
         </button>
       )}
     </div>

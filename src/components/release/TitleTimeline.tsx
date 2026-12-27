@@ -96,7 +96,7 @@ export function TitleTimeline({ entries, onSuppress }: TitleTimelineProps) {
                 />
               ) : (
                 <div className="no-poster-stripes flex h-full w-full items-center justify-center rounded-lg border border-dashed border-muted-foreground/40 text-muted-foreground">
-                  {entry.mediaType === 'tv' ? <Tv size={16} /> : <Film size={16} />}
+                  {entry.mediaType === 'tv' ? <Tv size={20} /> : <Film size={20} />}
                 </div>
               )}
             </div>
@@ -104,12 +104,12 @@ export function TitleTimeline({ entries, onSuppress }: TitleTimelineProps) {
             <div className="min-w-0 flex-1">
               {entry.isCurrent ? (
                 <span className="mb-0.5 inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-accent">
-                  <MapPin size={9} /> You're here
+                  <MapPin size={12} /> You're here
                 </span>
               ) : (
                 isCan && (
                   <span className="mb-0.5 inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
-                    <Popcorn size={9} /> Can watch
+                    <Popcorn size={12} /> Can watch
                   </span>
                 )
               )}
@@ -140,7 +140,7 @@ export function TitleTimeline({ entries, onSuppress }: TitleTimelineProps) {
                 title="Not part of this story"
                 className="shrink-0 self-start rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
               >
-                <ThumbsDown size={12} />
+                <ThumbsDown size={16} />
               </button>
             )}
           </div>

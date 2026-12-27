@@ -6,7 +6,6 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { queryClient } from '@/lib/queryClient';
 import { WatchlistProvider } from '@/contexts/WatchlistContext';
 import { WebMcpBridge } from '@/webmcp/WebMcpBridge';
-import { AgentChat } from '@/webmcp/AgentChat';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAuth } from '@/components/auth/RequireAuth';
 import { IntroGate } from '@/components/intro/IntroGate';
@@ -25,6 +24,7 @@ const Login = lazy(() => import('./routes/Login'));
 const Wrapped = lazy(() => import('./routes/Wrapped'));
 const Duel = lazy(() => import('./routes/Duel'));
 const Tonight = lazy(() => import('./routes/Tonight'));
+const Credits = lazy(() => import('./routes/Credits'));
 const ListLayout = lazy(() => import('./routes/list/ListLayout'));
 const Watchlist = lazy(() => import('./routes/list/Watchlist'));
 const WatchLater = lazy(() => import('./routes/list/WatchLater'));
@@ -34,7 +34,6 @@ const CustomLists = lazy(() => import('./routes/list/CustomLists'));
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <WebMcpBridge />
-    <AgentChat />
     <WatchlistProvider>
       <TooltipProvider>
         <IntroGate>
@@ -54,6 +53,7 @@ const App = () => (
                   <Route path="/title/:type/:id" element={<PerPath><TitleDetail /></PerPath>} />
                   <Route path="/title/:type/:id/connections" element={<PerPath><TitleConnections /></PerPath>} />
                   <Route path="/person/:id" element={<PerPath><PersonDetail /></PerPath>} />
+                  <Route path="/credits" element={<Credits />} />
                   <Route path="/login" element={<Login />} />
                   <Route
                     path="/wrapped"

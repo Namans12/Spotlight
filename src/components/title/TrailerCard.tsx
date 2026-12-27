@@ -42,7 +42,7 @@ export function TrailerCard({ trailer }: TrailerCardProps) {
         />
         <div className="absolute inset-0 bg-black/20 group-hover:bg-black/10 transition-colors flex items-center justify-center">
           <span className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-background/80 backdrop-blur-sm text-foreground group-hover:scale-105 transition-transform">
-            <Play size={22} fill="currentColor" className="ml-0.5" />
+            <Play size={20} fill="currentColor" className="ml-0.5" />
           </span>
         </div>
         <p className="absolute bottom-0 inset-x-0 px-3 py-2 text-xs font-medium text-white bg-gradient-to-t from-black/70 to-transparent line-clamp-1">

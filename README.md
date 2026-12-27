@@ -610,6 +610,11 @@ all just shows the one date it has.
     python scripts/sync_global_tv.py --months 6
     python scripts/sync_theatrical_wikipedia.py
 
+`sync_global_tv.py` stores series premieres and returning seasons by their
+worldwide air date. Which entries lead the calendar, and which listings are
+withheld as spam or abuse, is described in
+[docs/release-event-contract.md](docs/release-event-contract.md).
+
 The movie syncs enrich existing rows rather than overwrite them (every
 updated column is a `COALESCE` that keeps whatever is already there) — the
 same convention `sync_calendar_tmdb.py` already used for editorial CSV rows.
@@ -647,7 +652,7 @@ with the same title and language within 14 days. A TMDB date is dropped once a
 later run records a different one, unless the first date had already passed by
 then. Entries with a reviewed note always stay.
 
-**Calendar identity checks are read-only.** `backfill_calendar_tmdb.py` reports potential matches for unlinked entries, while `verify_calendar_tmdb_links.py` reports potential mismatches on existing links. Title and date similarity cannot establish identity; verify candidates against independent sources before changing a record. Neither command updates titles, languages, posters, identities, or evidence.
+**Calendar identity checks never change identities.** `backfill_calendar_tmdb.py` reports potential matches for unlinked entries, while `verify_calendar_tmdb_links.py` reports potential mismatches on existing links. Title and date similarity cannot establish identity; verify candidates against independent sources before changing a record. Neither command updates titles, languages, posters or identities. The verifier does mark a TMDB row whose listing has been deleted, which hides it from the calendar until the listing returns; `--dry-run` skips that.
 
     python scripts/verify_calendar_tmdb_links.py --dry-run
     python scripts/verify_calendar_tmdb_links.py

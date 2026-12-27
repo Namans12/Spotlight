@@ -133,7 +133,7 @@ export default function TitleDetail() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <Loader2 className="animate-spin text-accent" size={28} />
+        <Loader2 className="animate-spin text-accent" size={20} />
       </div>
     );
   }
@@ -146,7 +146,7 @@ export default function TitleDetail() {
           onClick={goBack}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeft size={14} className="shrink-0" /> Back
+          <ArrowLeft size={16} className="shrink-0" /> Back
         </button>
         <p className="text-sm text-muted-foreground">Could not load this title.</p>
       </div>
@@ -222,7 +222,7 @@ export default function TitleDetail() {
             className="w-full h-full object-cover"
             fallback={
               <div className="no-poster-stripes grid h-full place-items-center text-muted-foreground">
-                <ImageOff size={24} aria-hidden />
+                <ImageOff size={40} strokeWidth={1.5} aria-hidden />
               </div>
             }
           />
@@ -256,12 +256,12 @@ export default function TitleDetail() {
             )}
             {data.mediaType === 'tv' && data.numberOfSeasons && (
               <span className="inline-flex items-center gap-1">
-                <Layers size={11} /> {data.numberOfSeasons} {data.numberOfSeasons === 1 ? 'Season' : 'Seasons'}
+                <Layers size={14} /> {data.numberOfSeasons} {data.numberOfSeasons === 1 ? 'Season' : 'Seasons'}
               </span>
             )}
             {runtimeLabel && (
               <span className="inline-flex items-center gap-1" title={formatRuntimeLong(data.runtime) ?? undefined}>
-                <Clock size={11} /> {runtimeLabel}
+                <Clock size={14} /> {runtimeLabel}
               </span>
             )}
           </div>
@@ -314,14 +314,14 @@ export default function TitleDetail() {
           <>
             <ActionButton
               onClick={() => wl.addToWatchlist(movie)}
-              icon={<Plus size={12} strokeWidth={2.5} />}
+              icon={<Plus size={16} />}
               label="Watchlist"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-accent-foreground text-xs font-semibold hover:brightness-110 active:scale-95 transition-all"
               successClassName="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-watched/20 text-watched text-xs font-semibold"
             />
             <ActionButton
               onClick={() => wl.addToWatchLater(movie)}
-              icon={<Clock size={12} />}
+              icon={<Clock size={16} />}
               label="Watch Later"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium hover:bg-card-hover active:scale-95 transition-all"
               successClassName="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-watched/20 text-watched text-xs font-medium"
@@ -352,7 +352,7 @@ export default function TitleDetail() {
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground ml-auto"
         >
-          View on TMDB <ExternalLink size={11} />
+          View on TMDB <ExternalLink size={14} />
         </a>
       </div>
 
@@ -367,9 +367,9 @@ export default function TitleDetail() {
               to={`/title/${mediaType}/${tmdbId}/connections`}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-secondary text-secondary-foreground text-xs font-semibold hover:bg-card-hover active:scale-95 transition-all"
             >
-              <span className="text-accent">{isChain ? <ListOrdered size={14} /> : <Popcorn size={14} />}</span>
+              <span className="text-accent">{isChain ? <ListOrdered size={16} /> : <Popcorn size={16} />}</span>
               {isChain ? 'Watch order' : 'Can Watch'}
-              <ChevronRight size={13} className="text-muted-foreground" />
+              <ChevronRight size={14} className="text-muted-foreground" />
             </Link>
           )}
           {recommendations.length > 0 && (
@@ -380,11 +380,11 @@ export default function TitleDetail() {
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-secondary text-secondary-foreground text-xs font-medium hover:bg-card-hover active:scale-95 transition-all"
             >
               <span className="text-accent">
-                <Sparkles size={14} />
+                <Sparkles size={16} />
               </span>
               You may also like
               <ChevronDown
-                size={13}
+                size={14}
                 className={`text-muted-foreground transition-transform duration-200 ${showRecommendations ? 'rotate-180' : ''}`}
               />
             </button>
@@ -415,7 +415,7 @@ export default function TitleDetail() {
         <div className="px-1">
           <PosterRow
             title="You may also like"
-            icon={<Sparkles size={16} />}
+            icon={<Sparkles size={20} />}
             items={recommendations}
             // The strongest reason only. A card carrying "Also stars Ranbir
             // Kapoor" is a suggestion; three stacked reasons is a debug dump.
