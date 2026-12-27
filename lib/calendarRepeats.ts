@@ -9,6 +9,15 @@ const NEARBY_DAYS = 14;
 /** Dates observed closer together than this came from the same nightly run. */
 const SAME_RUN_MS = DAY_MS / 2;
 
+/** How long a hand-checked date outranks a different one from TMDB. */
+export const REVIEW_HOLDS_MS = 7 * DAY_MS;
+
+/** The later of when TMDB last carried a date and when someone checked it. */
+export function lastChecked(...times: unknown[]): string | null {
+  const known = times.filter((time): time is string => typeof time === "string" && Number.isFinite(Date.parse(time)));
+  return known.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
+}
+
 /** One date recorded for a title, as the calendar query collects them. */
 export interface RecordedDate {
   releaseDate: string;
@@ -24,11 +33,11 @@ export interface RecordedDate {
  * record before the old one arrived: one that first appears later is another
  * release of a film that did open when expected.
  */
-export function dateHasMoved(releaseDate: string, observedAt: unknown, recorded: RecordedDate[] | null | undefined): boolean {
+export function dateHasMoved(releaseDate: string, observedAt: unknown, recorded: RecordedDate[] | null | undefined, apartMs = SAME_RUN_MS): boolean {
   const seen = typeof observedAt === "string" ? Date.parse(observedAt) : NaN;
   return (recorded ?? []).some((other) =>
     other.releaseDate !== releaseDate &&
-    Date.parse(other.observedAt ?? "") - seen > SAME_RUN_MS &&
+    Date.parse(other.observedAt ?? "") - seen > apartMs &&
     other.createdAt.slice(0, 10) <= releaseDate);
 }
 
