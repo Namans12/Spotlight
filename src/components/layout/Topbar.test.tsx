@@ -3,14 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resetWatchlistStub, watchlistStub } from '@/test/watchlistStub';
 import { SidebarProvider } from './SidebarContext';
 import { Topbar } from './Topbar';
 
-vi.mock('@/contexts/watchlist-context', async () => {
-  const stub = await import('@/test/watchlistStub');
-  return { useWatchlistContext: () => stub.watchlistStub };
-});
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
     isAuthenticated: true,
@@ -25,7 +20,6 @@ const fetchMock = vi.fn();
 const renderTopbar = () => render(<MemoryRouter><SidebarProvider><Topbar /></SidebarProvider></MemoryRouter>);
 
 beforeEach(() => {
-  resetWatchlistStub();
   fetchMock.mockReset();
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.error).mockReset();
@@ -35,13 +29,6 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Topbar', () => {
-  it('says what each count is', () => {
-    watchlistStub.watchlist = [{ id: 1 }] as never;
-    renderTopbar();
-    expect(screen.getByRole('link', { name: 'Watchlist, 1 title' })).toHaveAttribute('href', '/list/watchlist');
-    expect(screen.getByRole('link', { name: 'Watched, 0 titles' })).toHaveAttribute('href', '/list/watched');
-  });
-
   it('refreshes release data from the account menu, once at a time', async () => {
     const user = userEvent.setup();
     let respond!: (value: unknown) => void;

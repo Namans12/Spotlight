@@ -130,25 +130,25 @@ function SidebarLink({ item, expanded, onNavigate }: { item: NavItem; expanded: 
   );
 }
 
-/** Hides the sidebar. The arrow's two edges are the sides of a beam of light,
- *  which brightens as the arrow leans towards the edge the sidebar closes to. */
+/** Hides the sidebar. A plain arrow until pointed at, when its line melts into
+ *  light and its head opens out (`.hide-arrow` in index.css). */
 function HideButton({ onClick }: { onClick: () => void }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button type="button" onClick={onClick} aria-label="Hide sidebar" className="group grid size-control shrink-0 place-items-center rounded-full">
-          <span className="grid size-8 place-items-center rounded-full border border-accent/20 bg-accent/5 text-accent/80 transition-all duration-200 group-hover:border-accent/50 group-hover:bg-accent/10 group-hover:text-accent group-hover:shadow-[0_0_16px_-2px] group-hover:shadow-accent/40 group-active:scale-95">
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden className="transition-transform duration-200 group-hover:-translate-x-0.5">
-              <defs>
-                <linearGradient id="hide-beam" x1="5" y1="0" x2="16.5" y2="0" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="currentColor" stopOpacity="0.85" />
-                  <stop offset="1" stopColor="currentColor" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              <path d="M5 10 16.5 .8v18.4Z" fill="url(#hide-beam)" className="opacity-60 transition-opacity duration-200 group-hover:opacity-100" />
-              <path d="M10.5 5.6 5 10l5.5 4.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
+        <button type="button" onClick={onClick} aria-label="Hide sidebar" className="hide-arrow grid size-control shrink-0 place-items-center rounded-full text-accent">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+            <defs>
+              <radialGradient id="hide-arrow-light" cx="5" cy="12" r="17" gradientUnits="userSpaceOnUse">
+                <stop stopColor="currentColor" stopOpacity="0.9" />
+                <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <path className="hide-arrow-light" d="M5 12 23 0v24Z" fill="url(#hide-arrow-light)" stroke="none" />
+            <path className="hide-arrow-line" d="M5 12h14" />
+            <path className="hide-arrow-top" d="M5 12l5-5" />
+            <path className="hide-arrow-bottom" d="M5 12l5 5" />
+          </svg>
         </button>
       </TooltipTrigger>
       <TooltipContent side="bottom">Hide sidebar</TooltipContent>

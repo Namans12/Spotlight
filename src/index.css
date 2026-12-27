@@ -160,6 +160,9 @@
   0% { opacity: 1; transform: scale(1); }
   100% { opacity: 0; transform: scale(1.03); }
 }
+@keyframes hide-arrow-flare {
+  40% { opacity: 1; }
+}
 @keyframes meteor {
   /* -80vh here (combined with the -215deg angle's effective double rotation,
      see .intro-meteor) works out to roughly 75% of the viewport height of
@@ -231,6 +234,33 @@
       transparent 8px,
       transparent 16px
     );
+  }
+
+  /* The hide-sidebar arrow. Pointing at it, or reaching it by keyboard, bursts
+     its line into light that thins to a glow, and opens its head. Only transform
+     and opacity move, which the browser animates without redrawing the page. */
+  .hide-arrow path {
+    transform-origin: 5px 12px;
+    transition: transform 0.35s var(--ease-emphasized), opacity 0.35s ease;
+  }
+  .hide-arrow-light {
+    opacity: 0;
+    transform: scaleY(0.08);
+  }
+  .hide-arrow:is(:hover, :focus-visible) .hide-arrow-light {
+    opacity: 0.45;
+    transform: none;
+    animation: hide-arrow-flare 0.7s ease-out;
+  }
+  .hide-arrow:is(:hover, :focus-visible) .hide-arrow-line {
+    opacity: 0;
+    transform: scaleX(1.2);
+  }
+  .hide-arrow:is(:hover, :focus-visible) .hide-arrow-top {
+    transform: rotate(-8deg) scale(1.3);
+  }
+  .hide-arrow:is(:hover, :focus-visible) .hide-arrow-bottom {
+    transform: rotate(8deg) scale(1.3);
   }
 
   /* Content column beside the fixed drawer. The offset is only real from the

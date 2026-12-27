@@ -3,12 +3,11 @@ import { NavLink, useLocation, useMatch } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Segmented } from '@/components/ui/segmented';
 import { SpotlightLogo } from '@/components/brand/SpotlightLogo';
-import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { useAuth } from '@/hooks/useAuth';
 import { useMediaScope, type MediaScope } from '@/hooks/useMediaScope';
 import { useSidebar } from './sidebar-context';
 import { cn } from '@/lib/utils';
-import { Menu, Film, Tv, LayoutGrid, List, Eye, RefreshCw, LogOut, Bell } from 'lucide-react';
+import { Menu, Film, Tv, LayoutGrid, RefreshCw, LogOut, Bell } from 'lucide-react';
 
 const SCOPE_OPTIONS: { id: MediaScope; label: string; icon: React.ReactNode }[] = [
   { id: 'all', label: 'All', icon: <LayoutGrid size={16} /> },
@@ -144,32 +143,6 @@ function UserMenu() {
   );
 }
 
-const countLabel = (list: string, count: number) => `${list}, ${count} ${count === 1 ? 'title' : 'titles'}`;
-
-/** Live counts for the two buckets people check most. Hidden on narrow screens,
- *  where the sidebar already carries the same numbers as badges. */
-function CountPills() {
-  const wl = useWatchlistContext();
-  return (
-    <div className="hidden items-center gap-1.5 lg:flex">
-      <NavLink
-        to="/list/watchlist"
-        aria-label={countLabel('Watchlist', wl.watchlist.length)}
-        className="inline-flex h-control items-center gap-1.5 rounded-lg bg-accent/10 px-2.5 text-xs font-semibold leading-none text-accent transition-colors hover:bg-accent/20"
-      >
-        <List size={16} className="shrink-0" /> {wl.watchlist.length}
-      </NavLink>
-      <NavLink
-        to="/list/watched"
-        aria-label={countLabel('Watched', wl.watched.length)}
-        className="inline-flex h-control items-center gap-1.5 rounded-lg bg-watched/10 px-2.5 text-xs font-semibold leading-none text-watched transition-colors hover:bg-watched/20"
-      >
-        <Eye size={16} className="shrink-0" /> {wl.watched.length}
-      </NavLink>
-    </div>
-  );
-}
-
 export function Topbar() {
   const { isAuthenticated } = useAuth();
   const { toggle, expanded, isMobile, mobileOpen } = useSidebar();
@@ -206,8 +179,6 @@ export function Topbar() {
         )}
 
         <div className="flex-1" />
-
-        <CountPills />
 
         {isAuthenticated ? (
           <UserMenu />
