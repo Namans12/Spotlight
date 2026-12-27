@@ -645,12 +645,14 @@ re-run; a clean database just reports zero groups.
     python scripts/reconcile_calendar_duplicates.py --dry-run
     python scripts/reconcile_calendar_duplicates.py
 
-**Repeats hidden from the page.** `lib/calendarRepeats.ts` hides two kinds of
-repeat when a month is read, and changes no stored rows. An unconfirmed film
+**Repeats hidden from the page.** Four kinds of repeat are hidden when a month
+is read (`lib/calendarRepeats.ts`, `lib/calendarDb.ts`), and no stored rows change. An unconfirmed film
 listing is dropped when the same month already has a confirmed cinema release
 with the same title and language within 14 days. A TMDB date is dropped once a
 later run records a different one, unless the first date had already passed by
-then. Entries with a reviewed note always stay.
+then. A new show TMDB holds under two ids is shown once. Those three never touch
+an entry with a reviewed note. Last, a film taken from a foreign release list is
+dropped once TMDB has its Indian cinema date, note or not.
 
 **Calendar identity checks never change identities.** `backfill_calendar_tmdb.py` reports potential matches for unlinked entries, while `verify_calendar_tmdb_links.py` reports potential mismatches on existing links. Title and date similarity cannot establish identity; verify candidates against independent sources before changing a record. Neither command updates titles, languages, posters or identities. The verifier does mark a TMDB row whose listing has been deleted, which hides it from the calendar until the listing returns; `--dry-run` skips that.
 

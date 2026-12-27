@@ -51,7 +51,18 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
           AND redated.date_source = calendar_entries.evidence->>'date_source'
           AND redated.region IS NOT DISTINCT FROM calendar_entries.evidence->>'region'
           AND redated.season IS NOT DISTINCT FROM calendar_entries.evidence->>'season_number'
-      ) END AS recorded_dates
+      ) END AS recorded_dates,
+      -- The nearest India cinema date TMDB confirms for a film this row lists from elsewhere.
+      CASE WHEN origin <> 'tmdb_upcoming' AND media_type = 'movie' THEN (
+        SELECT confirmed.release_date::text FROM calendar_entries confirmed
+        WHERE confirmed.origin = 'tmdb_upcoming' AND confirmed.media_type = 'movie'
+          AND confirmed.evidence->>'date_source' = 'tmdb_regional_theatrical' AND confirmed.evidence->>'region' = ${region}
+          AND confirmed.evidence->>'tmdb_missing_since' IS NULL
+          AND (confirmed.tmdb_id = calendar_entries.tmdb_id OR
+               (lower(confirmed.title) = lower(calendar_entries.title) AND confirmed.language = calendar_entries.language))
+          AND abs(confirmed.release_date - calendar_entries.release_date) <= 60
+        ORDER BY abs(confirmed.release_date - calendar_entries.release_date) LIMIT 1
+      ) END AS confirmed_date
     FROM calendar_entries
     WHERE date_trunc('month', release_date::timestamp) = date_trunc('month', ${monthStart}::date)
       AND (evidence->>'region' IS NULL OR evidence->>'region' = ${region} OR
@@ -66,6 +77,9 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
   `;
 
   const entries: CalendarEntryDTO[] = [];
+  // The best known titles come first within a day.
+  const popularity = new Map<string, number>();
+  const titleKey = (mediaType: unknown, tmdbId: unknown) => `${mediaType}:${tmdbId}`;
   const byEvent = new Map<string, CalendarEntryDTO>();
   const add = (entry: CalendarEntryDTO) => {
     const key = eventKey(entry);
@@ -123,7 +137,9 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     add({ releaseDate: String(row.release_date), title: row.title, language: row.language,
       mediaType: row.media_type, kind: "streaming", isTheatrical: false,
       platform: platforms[0] ?? null, platforms, region, tmdbId: Number(row.tmdb_id),
-      posterUrl: row.poster_url, rating: row.rating !== null ? Number(row.rating) : null,
+      posterUrl: row.poster_url, rating: Number(row.rating) || null,
+      // A digital date with nowhere to watch it and nobody who has rated it.
+      prominence: platforms.length || Number(row.rating) ? "main" : "minor",
       overview: row.overview, origin: "tmdb", originRegion: null, originReleaseDate: null,
       source: platforms.length ? "TMDB / JustWatch" : "TMDB", sourceUrl: row.evidence?.source_url ?? null, observedAt: row.evidence?.observed_at ?? null,
       availabilityTypes: row.evidence?.provider_types ?? null, evidenceStatus: "regional" });
@@ -133,6 +149,7 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
   const judged = new Set(calendarRows.filter((row) => readSignals(row.evidence)).map((row) => row.media_type));
   for (const row of calendarRows) {
     const signals = readSignals(row.evidence);
+    if (signals && row.tmdb_id != null) popularity.set(titleKey(row.media_type, row.tmdb_id), signals.popularity);
     if (isWithheld(row.title, row.media_type, row.tmdb_id == null ? null : Number(row.tmdb_id), Boolean(signals?.imdb && signals.company))) continue;
     // Copies from the same Wikipedia observation are not separate releases.
     // Ignore only storage metadata and the unsupported legacy theatrical flag;
@@ -180,6 +197,11 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     const kind = globalPremiere || review?.type === 'season' ? 'global_premiere' : review?.type === 'event' ? review.kind :
       !regionalEvidence && review?.type !== 'regional' &&
         (row.origin === 'wikipedia' || row.origin === 'district_in' || review?.type === 'conflict' || identityDateConflict) ? 'unknown' : classifyPlatform(row.entry_type, row.platform_or_distributor);
+    // Lists of foreign films carry the foreign date. Once the India date is known,
+    // that row would only show the same film twice, once on a day it does not open.
+    const bare = !review && !identityReview && !identityDateConflict && kind === 'unknown';
+    if (row.confirmed_date && !regionalEvidence && review?.type !== 'regional' &&
+        !(bare && row.confirmed_date === String(row.release_date))) continue;
     const parts = splitPlatformField(row.platform_or_distributor);
     const platforms = globalPremiere || review?.type === 'season' || review?.type === 'event' ? [] : kind === "streaming" ? normalizePlatforms(parts.filter(isKnownStreamer)) : parts;
     add({ releaseDate: String(row.release_date), title: row.title, language: review && 'correctedLanguage' in review ? review.correctedLanguage : row.language,
@@ -201,6 +223,7 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
         review && 'additionalCorroboration' in review ? review.additionalCorroboration : identityReview,
       dateConflict: review?.type === 'conflict' ? review : identityDateConflict });
   }
-  entries.sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.title.localeCompare(b.title));
+  const known = (entry: CalendarEntryDTO) => popularity.get(titleKey(entry.mediaType, entry.tmdbId)) ?? 0;
+  entries.sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || known(b) - known(a) || a.title.localeCompare(b.title));
   return hideRepeatedListings(entries, moved);
 }

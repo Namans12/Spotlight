@@ -100,3 +100,8 @@ export function formatDate(iso: string | null | undefined): string | null {
     return iso.slice(0, 10);
   }
 }
+
+/** The same two words as the Movies / Shows switch, wherever a title says what it is. */
+export function mediaLabel(mediaType: string | null | undefined): 'Show' | 'Movie' {
+  return mediaType === 'tv' ? 'Show' : 'Movie';
+}

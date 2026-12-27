@@ -90,7 +90,7 @@ export default function Wrapped() {
             {hours > 0 && <Stat label="Hours of film" value={String(hours)} hint="from runtimes" />}
             {stats.seriesSeen > 0 && (
               <Stat
-                label="Series"
+                label="Shows"
                 value={String(stats.seriesSeen)}
                 // Series are counted, never converted to hours: marking a show
                 // seen says you have seen it, not how many episodes you

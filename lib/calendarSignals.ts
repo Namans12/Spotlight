@@ -1,6 +1,7 @@
 /** What the nightly sync recorded about a listing (lib_py/notability.py). */
 export interface ListingSignals {
   notable: boolean;
+  popularity: number;
   imdb?: boolean;
   company?: boolean;
   cast: string[];
@@ -14,7 +15,7 @@ const strings = (value: unknown): string[] =>
 export function readSignals(evidence: unknown): ListingSignals | null {
   const raw = (evidence as { signals?: Record<string, unknown> } | null)?.signals;
   if (!raw || typeof raw !== "object" || typeof raw.notable !== "boolean") return null;
-  return { notable: raw.notable, imdb: raw.imdb === true, company: raw.company === true,
+  return { notable: raw.notable, popularity: Number(raw.popularity) || 0, imdb: raw.imdb === true, company: raw.company === true,
     cast: strings(raw.cast), networks: strings(raw.networks), listed_in_india: strings(raw.listed_in_india) };
 }
 

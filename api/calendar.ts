@@ -27,7 +27,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   try {
     const entries = await getCalendarMonth(getDb(), month, region);
     res.statusCode = 200;
-    res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
+    res.setHeader("Cache-Control", "public, s-maxage=1800, stale-while-revalidate=3600");
     res.end(JSON.stringify({ month, region, entries }));
   } catch (err) {
     console.error("[calendar] lookup failed", err);

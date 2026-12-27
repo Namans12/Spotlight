@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Clapperboard, Loader2, Plus, RotateCcw, Sparkles, Swords, Tv } from 'lucide-react';
+import { Check, Clapperboard, Loader2, Plus, RotateCcw, Sparkles, Tv } from 'lucide-react';
 import { getYouMayAlsoLike } from '@/lib/tmdb';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { useAuth } from '@/hooks/useAuth';
@@ -19,6 +19,8 @@ import {
   type Weights,
 } from '@/lib/duel';
 import type { ProviderOffer } from '../../shared/types/availability';
+import { PickTabs } from '@/components/layout/PickTabs';
+import { mediaLabel } from '@/lib/format';
 import { tmdbPosterFluid } from '@/lib/tmdbImage';
 import { useDocumentMeta, siteUrl } from '@/hooks/useDocumentMeta';
 import { staticRouteMeta } from '../../shared/seo';
@@ -153,7 +155,7 @@ export default function Duel() {
 
       <div className="flex items-center gap-2 text-xs">
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary text-secondary-foreground font-medium">
-          {mediaFilter === 'tv' ? <Tv size={12} /> : <Clapperboard size={12} />}
+          {mediaFilter === 'tv' ? <Tv size={16} /> : <Clapperboard size={16} />}
           {mediaFilter === 'tv' ? 'Shows' : 'Movies'}
         </span>
         <button type="button" onClick={changeType} className="text-muted-foreground hover:text-foreground underline">
@@ -202,10 +204,8 @@ export default function Duel() {
 function Header() {
   return (
     <header className="space-y-1">
-      <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-accent">
-        <Swords size={14} /> Pick one
-      </p>
-      <h1 className="font-display text-3xl sm:text-4xl font-bold text-foreground">Can&rsquo;t decide?</h1>
+      <PickTabs />
+      <h1 className="font-display text-3xl sm:text-4xl font-bold text-foreground">This or that?</h1>
       <p className="text-sm text-muted-foreground">
         Choose between five pairs. We use your picks to find a different title you might love.
       </p>
@@ -273,7 +273,7 @@ function PosterChoice({ candidate, onChoose }: { candidate: DuelCandidate; onCho
       <div className="p-3">
         <p className="text-sm font-semibold text-foreground leading-tight line-clamp-2">{candidate.title}</p>
         <p className="mt-0.5 text-[11px] text-muted-foreground">
-          {candidate.releaseDate?.slice(0, 4)} · {candidate.mediaType === 'tv' ? 'Series' : 'Film'}
+          {[mediaLabel(candidate.mediaType), candidate.releaseDate?.slice(0, 4)].filter(Boolean).join(' · ')}
         </p>
       </div>
     </button>
@@ -311,13 +311,13 @@ function Result({
         </div>
         <div className="min-w-0 flex flex-col">
           <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-accent">
-            <Sparkles size={13} /> Your discovery
+            <Sparkles size={14} /> Your discovery
           </p>
           <h2 className="mt-1 font-display text-xl sm:text-2xl font-bold text-foreground leading-tight">
             {winner.title}
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {winner.releaseDate?.slice(0, 4)} · {winner.mediaType === 'tv' ? 'Series' : 'Film'}
+            {[mediaLabel(winner.mediaType), winner.releaseDate?.slice(0, 4)].filter(Boolean).join(' · ')}
           </p>
           {/* Only when there is something true to say. A made-up reason is
               worse than none — it is the moment someone stops believing the
@@ -345,7 +345,7 @@ function Result({
                 disabled={saved}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium transition-all enabled:hover:bg-card-hover enabled:active:scale-95 disabled:opacity-70"
               >
-                {saved ? <Check size={12} strokeWidth={2.5} /> : <Plus size={12} strokeWidth={2.5} />}
+                {saved ? <Check size={16} /> : <Plus size={16} />}
                 {saved ? 'On your watchlist' : 'Watchlist'}
               </button>
             )}
@@ -354,7 +354,7 @@ function Result({
               onClick={onAgain}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium hover:bg-card-hover active:scale-95 transition-all"
             >
-              <RotateCcw size={12} /> Again
+              <RotateCcw size={16} /> Again
             </button>
           </div>
         </div>

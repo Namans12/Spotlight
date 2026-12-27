@@ -91,6 +91,40 @@ describe('a film whose date has moved', () => {
   });
 });
 
+describe('a new show TMDB holds twice', () => {
+  const premiere = (over: Record<string, unknown> = {}, signals: Record<string, unknown> = {}) => tmdbFilm({
+    tmdb_id: 90, media_type: 'tv', entry_type: 'Show', title: 'Diary', source_url: 'https://www.themoviedb.org/tv/90', event_region: null,
+    ...over,
+    evidence: { region: null, date_source: 'tmdb_global_first_air', source_url: `https://www.themoviedb.org/tv/${over.tmdb_id ?? 90}`,
+      observed_at: '2026-12-25T00:37:00Z', signals: { notable: false, popularity: 1, cast: [], networks: [], listed_in_india: [], ...signals } },
+  });
+  const twin = { tmdb_id: 91, id: 2, source_url: 'https://www.themoviedb.org/tv/91' };
+
+  it('is shown once, as the fuller listing', async () => {
+    const entries = await month([premiere(), premiere(twin, { notable: true, networks: ['Netflix'] })]);
+    expect(entries.map((entry) => entry.tmdbId)).toEqual([91]);
+  });
+
+  it('stays twice when the language or the day differs', async () => {
+    expect(await month([premiere(), premiere({ ...twin, language: 'ta' })])).toHaveLength(2);
+    expect(await month([premiere(), premiere({ ...twin, release_date: '2027-03-09' })])).toHaveLength(2);
+  });
+
+  it('comes after a better known title on the same day', async () => {
+    const entries = await month([premiere({ title: 'A quiet one' }), premiere({ ...twin, title: 'Zebra' }, { popularity: 40 })]);
+    expect(entries.map((entry) => entry.title)).toEqual(['Zebra', 'A quiet one']);
+  });
+});
+
+describe('a foreign list date once the Indian one is known', () => {
+  const listed = (over: Record<string, unknown>) => wikiFilm({ origin: 'csv_seed', source: 'csv', source_url: null, tmdb_id: 77, release_date: '2027-03-01', ...over });
+
+  it('is left out, so the film is not shown on a day it does not open here', async () => {
+    expect(await month([listed({ confirmed_date: '2027-03-05' })])).toEqual([]);
+    expect(await month([listed({ confirmed_date: null })])).toHaveLength(1);
+  });
+});
+
 const DSN = process.env.SPOTLIGHT_TEST_DATABASE_URL;
 
 describe.skipIf(!DSN)('against PostgreSQL', () => {
@@ -129,6 +163,21 @@ describe.skipIf(!DSN)('against PostgreSQL', () => {
     await storeSeason(2, '2027-10-01', '2026-12-26T00:37:00Z');
     expect(await getCalendarMonth(sql, '2027-08', 'IN')).toEqual([]);
     expect((await getCalendarMonth(sql, '2027-10', 'IN')).map((entry) => entry.seasonPremiere?.season)).toEqual([2]);
+  });
+
+  it('drops a listed date in favour of the confirmed Indian one, by id or by title and language', async () => {
+    const list = (title: string, id: number | null, date: string, language = 'hi') => sql`
+      INSERT INTO calendar_entries (release_date, title, language, entry_type, is_theatrical, source, origin, tmdb_id, media_type)
+      VALUES (${date}, ${title}, ${language}, 'Movie', true, 'csv', 'csv_seed', ${id}, 'movie')`;
+    await store(11, '2027-06-03', '2026-12-25T00:37:00Z');
+    await store(12, '2027-05-20', '2026-12-25T00:37:00Z', 'US');
+    await list('Film 11', 11, '2027-05-28');
+    await list('film 11', null, '2027-05-29');
+    await list('Film 11', null, '2027-05-30', 'ta');
+    await list('Film 12', 12, '2027-05-21');
+    const shown = (await getCalendarMonth(sql, '2027-05', 'IN')).map((entry) => `${entry.title} ${entry.language}`).sort();
+    expect(shown).toEqual(['Film 11 ta', 'Film 12 hi']);
+    expect((await getCalendarMonth(sql, '2027-06', 'IN')).map((entry) => entry.title)).toEqual(['Film 11']);
   });
 
   it('finds a date that moved to another month, and only within the same region', async () => {

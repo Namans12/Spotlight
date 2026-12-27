@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles } from 'lucide-react';
+import { Check, Eye, Plus, ThumbsDown, TvMinimal } from 'lucide-react';
 import { providerKey } from '@/lib/providers';
 import { MOODS, tonightPicks, type Mood, type TonightFilters } from '@/lib/tonight';
 import { feedbackWeights, recordTonightFeedback, type TonightFeedbackKind, type TonightFeedbackMap } from '@/lib/tonightFeedback';
@@ -14,6 +14,11 @@ import { staticRouteMeta } from '../../shared/seo';
 import { languageName } from '@/lib/languages';
 import { tmdbPoster } from '@/lib/tmdbImage';
 import { cn } from '@/lib/utils';
+import { mediaLabel } from '@/lib/format';
+import { MetaLine } from '@/components/ui/meta-line';
+import { SectionHeading } from '@/components/ui/section-heading';
+import { PickTabs } from '@/components/layout/PickTabs';
+import { useStoredState } from '@/hooks/useStoredState';
 import { Segmented } from '@/components/ui/segmented';
 
 const DEFAULTS: TonightFilters = { mood: '', maxMinutes: null, language: '', services: [], includeRentBuy: false, mediaType: '' };
@@ -29,11 +34,27 @@ const FORMATS = [{ id: 'both', label: 'Both' }, { id: 'movie', label: 'Movies' }
 const MOOD_CHOICES: { id: Mood | ''; label: string }[] =
   [{ id: '', label: 'Any mood' }, ...(Object.keys(MOODS) as Mood[]).map((id) => ({ id, label: MOODS[id].label }))];
 
+type Usual = Partial<Pick<TonightFilters, 'language' | 'services' | 'includeRentBuy'>>;
+const isUsual = (value: unknown): value is Usual => {
+  if (typeof value !== 'object' || value === null) return false;
+  const { language, services, includeRentBuy } = value as Record<string, unknown>;
+  return typeof language === 'string' && Array.isArray(services) && services.every((name) => typeof name === 'string') && typeof includeRentBuy === 'boolean';
+};
+
+const FEEDBACK: { kind: TonightFeedbackKind; label: string; icon: React.ReactNode }[] = [
+  { kind: 'not_interested', label: 'Not for me', icon: <ThumbsDown size={16} /> },
+  { kind: 'already_watched', label: 'Already watched', icon: <Eye size={16} /> },
+  { kind: 'not_available', label: 'Not available', icon: <TvMinimal size={16} /> },
+];
+const PICK_BUTTON = 'inline-flex h-control items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-60';
+
 export default function Tonight() {
   useDocumentMeta(staticRouteMeta('/tonight', siteUrl()));
   const wl = useWatchlistContext();
   const { isAuthenticated } = useAuth();
-  const [filters, setFilters] = useState<TonightFilters>(DEFAULTS);
+  // Mood changes nightly. What you pay for and the language you watch in do not.
+  const [usual, setUsual] = useStoredState<Usual>('spotlight:tonight-usual', {}, isUsual);
+  const [filters, setFilters] = useState<TonightFilters>(() => ({ ...DEFAULTS, ...usual }));
   const [feedback, setFeedback] = useState<TonightFeedbackMap>({});
   const [offset, setOffset] = useState(0);
   const [allServices, setAllServices] = useState(false);
@@ -45,6 +66,7 @@ export default function Tonight() {
     mediaType: filters.mediaType,
     genres: filters.mood ? MOODS[filters.mood].genres : undefined,
     language: filters.language,
+    maxMinutes: filters.maxMinutes,
     includeRentBuy: filters.includeRentBuy,
   });
   const { candidates, taste, offersFor } = pool;
@@ -62,7 +84,12 @@ export default function Tonight() {
   const hiddenFilters = [filters.maxMinutes, filters.language, filters.services.length, filters.includeRentBuy].filter(Boolean).length;
   const saved = new Set([...wl.watchlist, ...wl.watchLater, ...Object.values(wl.customListItems).flat()].map((item) => providerKey(item.mediaType, item.id)));
 
-  const update = (change: Partial<TonightFilters>) => { setFilters((current) => ({ ...current, ...change })); setOffset(0); };
+  const update = (change: Partial<TonightFilters>) => {
+    const next = { ...filters, ...change };
+    setFilters(next);
+    setUsual({ language: next.language, services: next.services, includeRentBuy: next.includeRentBuy });
+    setOffset(0);
+  };
   const giveFeedback = (candidate: DuelCandidate, kind: TonightFeedbackKind) => {
     setFeedback((current) => ({ ...current, [providerKey(candidate.mediaType, candidate.id)]: recordTonightFeedback(candidate, kind) }));
     setOffset(0);
@@ -84,9 +111,9 @@ export default function Tonight() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pb-10">
+    <div className="max-w-4xl space-y-6 pb-10">
+      <PickTabs />
       <header className="space-y-2">
-        <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-accent"><Sparkles size={14} /> Make a choice</p>
         <h1 className="font-display text-3xl sm:text-4xl font-bold">What are we watching tonight?</h1>
         <p className="text-sm text-muted-foreground">
           {isAuthenticated ? 'Picked from your list, what you liked, and what streams in India.' : 'Well-rated titles you can stream in India.'}
@@ -170,7 +197,7 @@ export default function Tonight() {
       )}
 
       <section aria-labelledby="tonight-results" className="space-y-3">
-        <h2 id="tonight-results" className="font-display text-xl font-semibold">Your options</h2>
+        <SectionHeading id="tonight-results" title="Your options" />
         {Object.keys(feedback).length > 0 && (
           <p className="text-xs text-muted-foreground" role="status">
             Your feedback counts until you leave this page. <button type="button" className="underline" onClick={() => { setFeedback({}); setOffset(0); }}>Clear feedback</button>
@@ -193,25 +220,30 @@ export default function Tonight() {
                     {poster && <img src={poster.src} alt="" className="w-20 shrink-0 self-start rounded-lg object-cover" />}
                     <div className="min-w-0">
                       <h3 className="font-semibold leading-snug">{candidate.title}</h3>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {[candidate.releaseDate.slice(0, 4), candidate.mediaType === 'tv' ? 'Series' : 'Film', languageName(candidate.originalLanguage)].filter(Boolean).join(' · ')}
-                      </p>
+                      <MetaLine className="mt-1" parts={[mediaLabel(candidate.mediaType), candidate.releaseDate.slice(0, 4), languageName(candidate.originalLanguage)]} />
                     </div>
                   </div>
                   <ul className="space-y-1 text-xs text-muted-foreground">{reasons.map((reason) => <li key={reason}>• {reason}</li>)}</ul>
                   <p className={cn('text-xs', availabilityTier(offers, filters.includeRentBuy) === 0 ? 'text-foreground' : 'text-muted-foreground')}>
                     {offers?.length ? `Reported in India: ${describeOffers(offers)}` : offers ? 'No India streaming listing found' : 'Availability unknown in India'}
                   </p>
-                  <div role="group" className="flex flex-wrap gap-x-3 text-xs text-muted-foreground" aria-label={`Feedback for ${candidate.title}`}>
-                    <button type="button" className="min-h-9 underline" onClick={() => giveFeedback(candidate, 'not_interested')}>Not for me</button>
-                    <button type="button" className="min-h-9 underline" onClick={() => giveFeedback(candidate, 'already_watched')}>Already watched</button>
-                    <button type="button" className="min-h-9 underline" onClick={() => giveFeedback(candidate, 'not_available')}>Not available</button>
-                  </div>
-                  <div className="mt-auto flex flex-wrap items-center gap-x-4 text-xs font-semibold">
-                    <Link className="inline-flex min-h-9 items-center text-accent underline" to={`/title/${candidate.mediaType}/${candidate.id}`}>See where to watch</Link>
-                    {isAuthenticated
-                      ? <button type="button" disabled={saved.has(key) || saving.has(key)} onClick={() => void save(candidate)} className="min-h-9 underline disabled:opacity-60">{saved.has(key) ? 'Saved' : saving.has(key) ? 'Saving…' : 'Save'}</button>
-                      : <Link to="/login" className="inline-flex min-h-9 items-center underline">Sign in to save</Link>}
+                  <div className="mt-auto space-y-2 pt-1">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Link className={cn(PICK_BUTTON, 'bg-accent text-accent-foreground hover:brightness-110')} to={`/title/${candidate.mediaType}/${candidate.id}`}>Details</Link>
+                      {isAuthenticated
+                        ? <button type="button" disabled={saved.has(key) || saving.has(key)} onClick={() => void save(candidate)} className={cn(PICK_BUTTON, 'bg-secondary text-secondary-foreground hover:bg-card-hover')}>
+                            {saved.has(key) ? <Check size={16} /> : <Plus size={16} />}{saved.has(key) ? 'Saved' : saving.has(key) ? 'Saving…' : 'Save'}
+                          </button>
+                        : <Link to="/login" className={cn(PICK_BUTTON, 'bg-secondary text-secondary-foreground hover:bg-card-hover')}>Sign in to save</Link>}
+                    </div>
+                    <div role="group" className="grid grid-cols-3 gap-2" aria-label={`Feedback for ${candidate.title}`}>
+                      {FEEDBACK.map(({ kind, label, icon }) => (
+                        <button key={kind} type="button" aria-label={label} title={label} onClick={() => giveFeedback(candidate, kind)}
+                          className={cn(PICK_BUTTON, 'px-0 text-muted-foreground hover:bg-secondary hover:text-foreground')}>
+                          {icon}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   {saveErrors.has(key) && <p role="alert" className="text-xs text-muted-foreground">Could not save this title. Please try again.</p>}
                 </article>

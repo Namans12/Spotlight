@@ -9,6 +9,7 @@ import { ActionButton } from '@/components/watchlist/ActionButton';
 import { PosterCard } from '@/components/release/PosterCard';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { fromMovie } from '@/types/digest';
+import { SectionHeading } from '@/components/ui/section-heading';
 import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { PosterRow } from '@/components/release/PosterRow';
 import { useSuggestions } from '@/hooks/useSuggestions';
@@ -164,9 +165,9 @@ export default function Browse() {
           )}
         >
           {refreshState === 'done' ? (
-            <Check size={13} className="shrink-0 animate-[btn-press_0.4s_ease-out]" strokeWidth={2.5} />
+            <Check size={16} className="shrink-0 animate-[btn-press_0.4s_ease-out]" strokeWidth={2.5} />
           ) : (
-            <RefreshCw size={13} className={cn('shrink-0', refreshState === 'spinning' && 'animate-spin')} />
+            <RefreshCw size={16} className={cn('shrink-0', refreshState === 'spinning' && 'animate-spin')} />
           )}
           {refreshState === 'spinning' ? 'Refreshing…' : refreshState === 'done' ? 'Refreshed' : 'Refresh'}
         </button>
@@ -203,14 +204,14 @@ export default function Browse() {
             <div className="flex items-center gap-2 mt-3">
               <ActionButton
                 onClick={() => wl.addToWatchlist(heroMovie)}
-                icon={<Plus size={12} strokeWidth={2.5} className="shrink-0" />}
+                icon={<Plus size={16} className="shrink-0" />}
                 label="Watchlist"
                 className="inline-flex items-center justify-center gap-1 px-4 py-2 rounded-lg bg-accent text-accent-foreground text-xs font-semibold leading-none hover:brightness-110 active:scale-95"
                 successClassName="inline-flex items-center justify-center gap-1 px-4 py-2 rounded-lg bg-watched/20 text-watched text-xs font-semibold leading-none"
               />
               <ActionButton
                 onClick={() => wl.addToWatchLater(heroMovie)}
-                icon={<Clock size={12} className="shrink-0" />}
+                icon={<Clock size={16} className="shrink-0" />}
                 label="Watch Later"
                 className="inline-flex items-center justify-center gap-1 px-4 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium leading-none hover:bg-card-hover active:scale-95"
                 successClassName="inline-flex items-center justify-center gap-1 px-4 py-2 rounded-lg bg-watched/20 text-watched text-xs font-medium leading-none"
@@ -222,15 +223,11 @@ export default function Browse() {
 
       {suggestions.length > 0 && (
         <div className="space-y-8">
-          <div className="flex items-center gap-2">
-            <Sparkles size={16} className="text-accent shrink-0" />
-            <h3 className="font-display text-lg font-semibold text-foreground leading-none">For You</h3>
-            <span className="flex-1 h-px bg-border ml-1" />
-          </div>
           {suggestions.map((row) => (
             <PosterRow
               key={row.key}
               title={row.title}
+              icon={<Sparkles size={20} />}
               subtitle={row.subtitle}
               items={row.items}
               providersFor={providersFor}
@@ -241,11 +238,8 @@ export default function Browse() {
 
       {trending.length > 0 && (
         <section>
-          <div className="flex items-center gap-2 mb-3">
-            <TrendingUp size={16} className="text-accent shrink-0" />
-            <h3 className="font-display text-lg font-semibold text-foreground leading-none">Trending This Week</h3>
-          </div>
-          <ScrollStrip arrows label="Trending This Week" className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
+          <SectionHeading icon={<TrendingUp size={20} />} title="Trending this week" />
+          <ScrollStrip arrows label="Trending this week" className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
             {trending.map((movie) => (
               <PosterCard
                 key={`${movie.mediaType}-${movie.id}`}
@@ -266,10 +260,7 @@ export default function Browse() {
 
       {popularRows.map((row) => (
         <section key={row.title}>
-          <div className="flex items-center gap-2 mb-3">
-            {row.type === 'tv' ? <Tv size={16} className="text-accent shrink-0" /> : <Film size={16} className="text-accent shrink-0" />}
-            <h3 className="font-display text-lg font-semibold text-foreground leading-none">{row.title}</h3>
-          </div>
+          <SectionHeading icon={row.type === 'tv' ? <Tv size={20} /> : <Film size={20} />} title={row.title} />
           <ScrollStrip arrows label={row.title} className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
             {row.items.map((movie) => (
               <PosterCard

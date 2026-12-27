@@ -633,7 +633,7 @@ describe('discover lanes', () => {
     await tmdbDiscover(params);
     const { searchParams } = new URL(String(vi.mocked(fetch).mock.calls.at(-1)![0]));
     return Object.fromEntries(['with_origin_country', 'with_original_language', 'vote_average.gte', 'vote_count.gte', 'watch_region',
-      'with_watch_monetization_types', 'without_genres'].flatMap((name) => (searchParams.has(name) ? [[name, searchParams.get(name)]] : [])));
+      'with_watch_monetization_types', 'without_genres', 'with_runtime.gte', 'with_runtime.lte'].flatMap((name) => (searchParams.has(name) ? [[name, searchParams.get(name)]] : [])));
   };
   const streaming = { watch_region: 'IN', with_watch_monetization_types: 'flatrate|free|ads' };
 
@@ -650,6 +650,9 @@ describe('discover lanes', () => {
   it('sets the bar by language when one is chosen', async () => {
     expect(await lane({ mediaType: 'movie', lane: 'global', language: 'ta' })).toEqual({ with_original_language: 'ta', 'vote_average.gte': '6', 'vote_count.gte': '30', ...streaming });
     expect(await lane({ mediaType: 'movie', lane: 'indian', language: 'ko' })).toEqual({ with_original_language: 'ko', 'vote_average.gte': '6.5', 'vote_count.gte': '100', ...streaming });
+  });
+  it('asks for a length, leaving out titles with none', async () => {
+    expect(await lane({ mediaType: 'movie', lane: 'indian', maxRuntime: 120 })).toMatchObject({ 'with_runtime.gte': '1', 'with_runtime.lte': '120' });
   });
   it('leaves an ordinary discover alone', async () => {
     expect(await lane({ mediaType: 'tv' })).not.toHaveProperty('watch_region');

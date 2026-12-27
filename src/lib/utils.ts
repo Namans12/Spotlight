@@ -28,16 +28,10 @@ export function formatDayMonthYearTime(iso: string | null | undefined): string {
   return `${date}, ${time}`;
 }
 
-function ordinal(day: number): string {
-  if (day % 10 === 1 && day !== 11) return `${day}st`;
-  if (day % 10 === 2 && day !== 12) return `${day}nd`;
-  if (day % 10 === 3 && day !== 13) return `${day}rd`;
-  return `${day}th`;
-}
-
-/** "13th Aug", for a date that sits beside a title rather than under its own
- *  day heading. */
-export function shortOrdinalDate(dateStr: string): string {
-  const d = new Date(`${dateStr}T00:00:00`);
-  return `${ordinal(d.getDate())} ${d.toLocaleDateString('en-GB', { month: 'short' })}`;
+/** "13 Aug", where the year is obvious from what surrounds it. */
+export function formatDayMonth(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const parsed = new Date(`${iso.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }

@@ -8,7 +8,11 @@ import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { Toolbar } from '@/components/layout/Toolbar';
 import { DetailsPopover } from '@/components/release/DetailsPopover';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
-import { shortOrdinalDate } from '@/lib/utils';
+import { formatDayMonth } from '@/lib/utils';
+import { MetaLine } from '@/components/ui/meta-line';
+import { SectionHeading } from '@/components/ui/section-heading';
+import { isStringArray, useStoredState } from '@/hooks/useStoredState';
+import { isIndianLanguage } from '@/lib/genres';
 import { Segmented } from '@/components/ui/segmented';
 import { FilterSelect } from '@/components/ui/filter-select';
 import { useMediaScope } from '@/hooks/useMediaScope';
@@ -27,8 +31,7 @@ import {
   Star,
   Popcorn,
   MonitorPlay,
-  Globe,
-} from 'lucide-react';
+  Globe, CircleHelp } from 'lucide-react';
 
 function currentMonth(): string {
   const now = new Date();
@@ -60,19 +63,28 @@ function monthLabel(month: string): string {
   return new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 }
 
-function dayLabel(dateStr: string): string {
-  const d = new Date(`${dateStr}T00:00:00`);
-  return d.toLocaleDateString('en-GB', { weekday: 'short', month: 'short', day: 'numeric' });
+function weekday(dateStr: string): string {
+  return new Date(`${dateStr}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short' });
 }
+
+/** What came out this recently still counts as news, so it is not folded away. */
+const RECENT_DAYS = 7;
+
+function daysBefore(dateStr: string, days: number): string {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+const FOLD_BUTTON = 'h-10 rounded-lg bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-card-hover sm:h-control';
 
 type KindFilter = 'all' | CalendarKind;
 
 const SECTIONS: { kind: CalendarKind; label: string; icon: React.ReactNode }[] = [
-  { kind: 'theatrical', label: 'In Cinemas', icon: <Popcorn size={20} /> },
+  { kind: 'theatrical', label: 'In cinemas', icon: <Popcorn size={20} /> },
   { kind: 'streaming', label: 'Streaming', icon: <MonitorPlay size={20} /> },
   { kind: 'tv_network', label: 'On TV', icon: <Tv size={20} /> },
   { kind: 'global_premiere', label: 'New shows & seasons', icon: <Tv size={20} /> },
-  { kind: 'unknown', label: 'Release type unconfirmed', icon: <Film size={20} /> },
 ];
 
 /** Tabs, not filter chips: theatrical and OTT are two different questions
@@ -80,12 +92,21 @@ const SECTIONS: { kind: CalendarKind; label: string; icon: React.ReactNode }[] =
  * own view rather than a toggle on one list. */
 const TABS: { id: KindFilter; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'theatrical', label: 'In Cinemas' },
+  { id: 'theatrical', label: 'In cinemas' },
   { id: 'streaming', label: 'Streaming' },
   { id: 'tv_network', label: 'On TV' },
   { id: 'global_premiere', label: 'New shows & seasons' },
-  { id: 'unknown', label: 'Unconfirmed type' },
 ];
+
+/**
+ * Whether a date is known to apply in India. Foreign films taken from a list of
+ * American releases carry the American date, which is often not the Indian one,
+ * so they are kept apart from what is opening here.
+ */
+function isConfirmedHere(entry: CalendarEntryDTO): boolean {
+  if (entry.kind === 'unknown') return false;
+  return !((entry.kind === 'theatrical' || entry.kind === 'streaming') && entry.evidenceStatus === 'unverified' && !isIndianLanguage(entry.language ?? ''));
+}
 
 /** Where to find it, said only as strongly as the source allows. */
 function placeText(entry: CalendarEntryDTO): string {
@@ -104,14 +125,21 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
     staleTime: 0, retry: false,
   });
   const poster = tmdbPoster(entry.posterUrl, 40);
-  const place = placeText(entry);
+  // For a cinema release this is the distributor, which says less than the cast.
+  const place = entry.kind === 'theatrical' && entry.cast?.length ? '' : placeText(entry);
+  const facts = [
+    entry.seasonPremiere ? `Season ${entry.seasonPremiere.season}` : entry.mediaType === 'tv' && seasons != null && `${seasons} ${seasons === 1 ? 'season' : 'seasons'}`,
+    entry.language && languageName(entry.language),
+    entry.originRegion && entry.originReleaseDate && `${entry.originRegion} ${formatDayMonth(entry.originReleaseDate)}`,
+    (entry.dateConflict || entry.kind === 'unknown') && 'Date not confirmed',
+  ];
   const offers = entry.tmdbId && entry.mediaType ? query.data?.availability?.[providerKey(entry.mediaType, entry.tmdbId)] : undefined;
   const offerNames = [...new Set((offers ?? []).map(offer => offer.provider))];
   const offerTypes: Record<string, string[]> = {};
   for (const offer of offers ?? []) offerTypes[offer.provider] = [...new Set([...(offerTypes[offer.provider] ?? []), offer.type])];
 
   return (
-    <div className="relative flex items-center gap-3 rounded-xl border border-border bg-card p-2 pr-1 transition-colors duration-200 hover:border-accent/30 hover:bg-card-hover">
+    <div className="relative flex items-start gap-3 rounded-xl border border-border bg-card p-2 pr-1 transition-colors duration-200 hover:border-accent/30 hover:bg-card-hover">
       <FallbackImage
         image={poster}
         loading="lazy"
@@ -122,8 +150,8 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
           </div>
         }
       />
-      <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 text-sm font-medium text-foreground">
+      <div className="min-w-0 flex-1 py-0.5">
+        <p className="line-clamp-2 text-sm font-medium leading-5 text-foreground">
           {entry.tmdbId && entry.mediaType ? (
             // Stretched over the card, so all of it opens the title except the details button.
             <Link
@@ -134,22 +162,13 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
             </Link>
           ) : entry.title}
         </p>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-          {entry.seasonPremiere && <span className="shrink-0 font-semibold text-accent">Season {entry.seasonPremiere.season} premiere</span>}
-          {(entry.dateConflict || entry.kind === 'unknown') && <span className="shrink-0">Date to be confirmed</span>}
-          {place && <span className="max-w-full truncate">{place}</span>}
-          {entry.mediaType === 'tv' && seasons != null && !entry.seasonPremiere && (
-            <span className="shrink-0">{seasons} {seasons === 1 ? 'Season' : 'Seasons'}</span>
-          )}
-          {entry.language && <span className="shrink-0">{languageName(entry.language)}</span>}
-          {entry.originRegion && entry.originReleaseDate && (
-            <span className="shrink-0">({entry.originRegion}: {shortOrdinalDate(entry.originReleaseDate)})</span>
-          )}
-        </div>
-        {Boolean(entry.cast?.length) && <p className="truncate text-[11px] text-muted-foreground">{entry.cast!.join(', ')}</p>}
+        <MetaLine parts={facts} className="truncate" />
+        {place
+          ? <p className={`truncate text-[11px] leading-4 ${entry.kind === 'theatrical' ? 'text-muted-foreground' : 'text-accent'}`}>{place}</p>
+          : Boolean(entry.cast?.length) && <p className="truncate text-[11px] leading-4 text-muted-foreground">{entry.cast!.join(', ')}</p>}
       </div>
-      {entry.rating != null && (
-        <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-gold">
+      {entry.rating != null && entry.rating > 0 && (
+        <span className="inline-flex h-6 shrink-0 items-center gap-0.5 text-xs font-semibold text-gold">
           <Star size={12} fill="currentColor" /> {entry.rating.toFixed(1)}
         </span>
       )}
@@ -157,6 +176,8 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
         <p>{entry.seasonPremiere ? `${entry.seasonPremiere.coverage} · Local date and availability unknown` : entry.kind === 'unknown' ? 'Release type unknown' : entry.kind === 'theatrical' ? 'Theatrical' : entry.kind === 'streaming' ? providerDetails(entry.platforms ?? [], entry.availabilityTypes) : 'TV premiere'}</p>
         {Boolean(entry.networks?.length) && <p>Original network: {entry.networks!.join(', ')}</p>}
         {Boolean(entry.listedIn?.length) && <p>Listed in India on {entry.listedIn!.join(', ')} (JustWatch via TMDB). This may not cover the new episodes.</p>}
+        {Boolean(entry.cast?.length) && <p>With {entry.cast!.join(', ')}</p>}
+        {entry.originRegion && entry.originReleaseDate && <p>Opens in India on {formatDayMonth(entry.releaseDate)}. The {entry.originRegion} date is {formatDayMonth(entry.originReleaseDate)}.</p>}
         <p>Source: {entry.source || 'unknown'} · Region: {entry.region || 'unknown'} · {evidenceDate(entry.observedAt)}</p>
         {entry.additionalSources?.map((item, index) => {
           const url = httpsSource(item.sourceUrl);
@@ -198,11 +219,12 @@ function DayGroups({ entries, seasonsFor }: { entries: CalendarEntryDTO[]; seaso
   const days = [...groups.keys()].sort();
 
   // Opening December on the 24th used to mean scrolling past three weeks of
-  // releases that are already out. They stay one tap away. A month that has
-  // nothing left in it is shown whole, since there is nothing to skip to.
+  // releases that are already out. They stay one tap away, and the last few
+  // days stay in view. A month with nothing left to skip to is shown whole.
   const now = today();
-  const upcoming = days.filter((day) => day >= now);
-  const earlier = upcoming.length > 0 ? days.filter((day) => day < now) : [];
+  const recent = daysBefore(now, RECENT_DAYS);
+  const upcoming = days.filter((day) => day >= recent);
+  const earlier = upcoming.length > 0 ? days.filter((day) => day < recent) : [];
   const earlierCount = earlier.reduce((n, day) => n + groups.get(day)!.length, 0);
   const [showEarlier, setShowEarlier] = useState(false);
   const visibleDays = earlier.length > 0 && !showEarlier ? upcoming : days;
@@ -214,15 +236,16 @@ function DayGroups({ entries, seasonsFor }: { entries: CalendarEntryDTO[]; seaso
           type="button"
           onClick={() => setShowEarlier((open) => !open)}
           aria-expanded={showEarlier}
-          className="rounded-lg bg-secondary px-3 py-2 text-xs font-semibold text-secondary-foreground hover:bg-card-hover"
+          className={FOLD_BUTTON}
         >
-          {showEarlier ? 'Hide' : 'Show'} {earlierCount} already released
+          {showEarlier ? 'Hide' : 'Show'} {earlierCount} from earlier this month
         </button>
       )}
       {visibleDays.map((day) => (
-        <div key={day} className="space-y-2 lg:grid lg:grid-cols-[6rem_1fr] lg:items-start lg:space-y-0">
-          <h3 className={`lg:pt-3 text-xs font-semibold uppercase tracking-wide ${day === now ? 'text-accent' : 'text-muted-foreground'}`}>
-            {day === now ? `Today, ${dayLabel(day)}` : dayLabel(day)}
+        <div key={day} className="space-y-2 lg:grid lg:grid-cols-[5rem_1fr] lg:items-start lg:space-y-0">
+          <h3 className={`flex items-baseline gap-1.5 lg:block lg:pt-2.5 ${day === now ? 'text-accent' : 'text-foreground'}`}>
+            <span className="text-sm font-semibold leading-5 tabular-nums lg:block">{formatDayMonth(day)}</span>{' '}
+            <span className="text-[11px] leading-4 text-muted-foreground lg:block">{day === now ? 'Today' : weekday(day)}</span>
           </h3>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-2">
             {groups.get(day)!.map((entry, i) => (
@@ -254,12 +277,26 @@ function ReleaseSection({ entries, seasonsFor, showAll }: { entries: CalendarEnt
           type="button"
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
-          className="h-10 rounded-lg bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-card-hover sm:h-control"
+          className={FOLD_BUTTON}
         >
           {expanded ? 'Hide' : 'Show'} {smaller} smaller {smaller === 1 ? 'release' : 'releases'}
         </button>
       )}
     </div>
+  );
+}
+
+/** Dates from lists that say nothing about India. Kept, but out of the way. */
+function UnconfirmedSection({ entries, seasonsFor }: { entries: CalendarEntryDTO[]; seasonsFor: SeasonsLookup }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section>
+      <SectionHeading icon={<CircleHelp size={20} />} title="Not confirmed for India" count={entries.length} note="Mostly US dates" />
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className={FOLD_BUTTON}>
+        {open ? 'Hide' : 'Show'} {entries.length} {entries.length === 1 ? 'title' : 'titles'}
+      </button>
+      {open && <div className="mt-4"><DayGroups entries={entries} seasonsFor={seasonsFor} /></div>}
+    </section>
   );
 }
 
@@ -272,12 +309,15 @@ export default function Calendar() {
   const kind: KindFilter = TABS.find((tab) => tab.id === params.get('kind'))?.id ?? 'all';
   // Comma-joined in the URL so a deep link can carry more than one language
   // (e.g. ?language=hi,ta) the same way `kind` and `month` are single values.
+  // Without one in the address, the languages chosen last time still apply.
+  const [usualLanguages, setUsualLanguages] = useStoredState<string[]>('spotlight:calendar-languages', [], isStringArray);
   const languages = useMemo(() => {
     const raw = params.get('language');
-    return raw ? raw.split(',').filter(Boolean) : [];
-  }, [params]);
+    return raw ? raw.split(',').filter(Boolean) : usualLanguages;
+  }, [params, usualLanguages]);
 
   function updateLanguages(next: string[]) {
+    setUsualLanguages(next);
     const updated = new URLSearchParams(params);
     if (next.length === 0) updated.delete('language');
     else updated.set('language', next.join(','));
@@ -332,7 +372,9 @@ export default function Calendar() {
       ? scopedEntries.filter((e) => e.language && selectedLanguageNames.has(languageName(e.language)))
       : scopedEntries;
   const counts: Record<CalendarKind, number> = { theatrical: 0, streaming: 0, tv_network: 0, global_premiere: 0, unknown: 0 };
-  for (const entry of entries) counts[entry.kind] = (counts[entry.kind] ?? 0) + 1;
+  const confirmed = entries.filter(isConfirmedHere);
+  const unconfirmed = entries.filter((entry) => !isConfirmedHere(entry));
+  for (const entry of confirmed) counts[entry.kind] = (counts[entry.kind] ?? 0) + 1;
 
   // CalendarEntryDTO carries tmdbId/mediaType rather than Movie's id/mediaType
   // shape, and either can be null for a not-yet-linked row — filtered out here
@@ -344,10 +386,10 @@ export default function Calendar() {
   );
 
   const visibleSections = kind === 'all' ? SECTIONS : SECTIONS.filter((s) => s.kind === kind);
-  const hasAny = visibleSections.some((s) => counts[s.kind] > 0);
+  const hasAny = visibleSections.some((s) => counts[s.kind] > 0) || (kind === 'all' && unconfirmed.length > 0);
 
   // Why there is nothing to see: the filters, the tab, or the month itself.
-  const unfiltered = allEntries.filter((e) => kind === 'all' || e.kind === kind).length;
+  const unfiltered = allEntries.filter((e) => kind === 'all' || (e.kind === kind && isConfirmedHere(e))).length;
   const filterNames = [
     mediaType !== 'all' && (mediaType === 'movie' ? 'movies' : 'shows'),
     selectedLanguageNames.size > 0 && `in ${[...selectedLanguageNames].join(' or ')}`,
@@ -357,6 +399,7 @@ export default function Calendar() {
     const next = new URLSearchParams(params);
     next.delete('type');
     next.delete('language');
+    setUsualLanguages([]);
     setParams(next, { replace: true });
   }
 
@@ -366,7 +409,7 @@ export default function Calendar() {
   }));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <Toolbar>
         <ScrollStrip className="flex h-toolbar items-center gap-2 px-4 sm:px-gutter">
           {/* Month stepper reads as one unit: two arrows either side of a fixed
@@ -377,7 +420,7 @@ export default function Calendar() {
               aria-label="Previous month"
               className="grid h-full w-8 place-items-center rounded-l-lg text-muted-foreground hover:text-foreground active:!scale-100"
             >
-              <ChevronLeft size={15} />
+              <ChevronLeft size={16} />
             </button>
             <span className="min-w-[8.5rem] px-1 text-center font-display text-xs font-semibold text-foreground">
               {monthLabel(month)}
@@ -387,7 +430,7 @@ export default function Calendar() {
               aria-label="Next month"
               className="grid h-full w-8 place-items-center rounded-r-lg text-muted-foreground hover:text-foreground active:!scale-100"
             >
-              <ChevronRight size={15} />
+              <ChevronRight size={16} />
             </button>
           </div>
 
@@ -415,18 +458,12 @@ export default function Calendar() {
               multiple
               label="Language"
               allLabel="All languages"
-              icon={<Globe size={13} />}
+              icon={<Globe size={16} />}
               value={languages}
               onChange={updateLanguages}
               options={languageOptions}
               getLabel={languageName}
             />
-          )}
-
-          {data && (
-            <span className="shrink-0 pl-1 text-[11px] tabular-nums text-muted-foreground">
-              {entries.length} {entries.length === 1 ? 'release' : 'releases'}
-            </span>
           )}
         </ScrollStrip>
       </Toolbar>
@@ -461,23 +498,17 @@ export default function Calendar() {
 
       {data &&
         visibleSections.map((section) => {
-          const sectionEntries = entries.filter((e) => e.kind === section.kind);
+          const sectionEntries = confirmed.filter((e) => e.kind === section.kind);
           if (sectionEntries.length === 0) return null;
           const leading = sectionEntries.filter((e) => e.prominence !== 'minor').length;
           return (
-            <section key={section.kind} className="space-y-3">
-              <div className="flex items-center gap-2 pt-2">
-                <span className="text-accent shrink-0">{section.icon}</span>
-                <h3 className="font-display text-sm font-bold uppercase tracking-wide text-foreground">
-                  {section.label}
-                </h3>
-                <span className="text-xs text-muted-foreground">{leading || sectionEntries.length}</span>
-                <span className="flex-1 h-px bg-border ml-1" />
-              </div>
+            <section key={section.kind}>
+              <SectionHeading icon={section.icon} title={section.label} count={leading || sectionEntries.length} />
               <ReleaseSection entries={sectionEntries} seasonsFor={seasonsFor} showAll={kind !== 'all'} />
             </section>
           );
         })}
+      {data && kind === 'all' && unconfirmed.length > 0 && <UnconfirmedSection entries={unconfirmed} seasonsFor={seasonsFor} />}
     </div>
   );
 }

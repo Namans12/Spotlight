@@ -109,7 +109,7 @@ describe('what can I watch right now', () => {
     const user = userEvent.setup();
     renderView();
     await user.click(await screen.findByRole('button', { name: /Under 45 min/ }));
-    await user.click(screen.getByRole('button', { name: 'Films' }));
+    await user.click(screen.getByRole('button', { name: 'Movies' }));
 
     expect(screen.getByText('Short Film')).toBeInTheDocument();
     expect(screen.queryByText('A Series')).not.toBeInTheDocument();
@@ -119,7 +119,7 @@ describe('what can I watch right now', () => {
     const user = userEvent.setup();
     renderView();
     await user.click(await screen.findByRole('button', { name: /Over 2 hr/ }));
-    await user.click(screen.getByRole('button', { name: 'Series' }));
+    await user.click(screen.getByRole('button', { name: 'Shows' }));
 
     expect(screen.getByText(/Nothing on your list fits that right now/)).toBeInTheDocument();
   });

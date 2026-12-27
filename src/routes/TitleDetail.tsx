@@ -19,7 +19,7 @@ import { RatingBadges } from '@/components/release/RatingBadges';
 import { useRating } from '@/hooks/useRatings';
 import { hasAnyScore } from '@/lib/ratings';
 import { tmdbBackdrop, tmdbPoster, tmdbLogo } from '@/lib/tmdbImage';
-import { formatRuntime, formatRuntimeLong } from '@/lib/format';
+import { formatRuntime, formatRuntimeLong, mediaLabel } from '@/lib/format';
 import { FallbackImage } from '@/components/ui/fallback-image';
 import { CastRow } from '@/components/title/CastRow';
 import { FactsPanel } from '@/components/title/FactsPanel';
@@ -244,8 +244,8 @@ export default function TitleDetail() {
             {data.title}
           </h1>
           <div className="flex items-center gap-2.5 mt-1.5 text-xs text-muted-foreground flex-wrap">
+            <span className="font-semibold text-accent">{mediaLabel(data.mediaType)}</span>
             {year && <span>{year}</span>}
-            <span className="uppercase font-semibold text-accent">{data.mediaType === 'tv' ? 'TV' : 'Film'}</span>
             {data.certification && (
               <span
                 className="rounded border border-border px-1.5 py-px text-[10px] font-semibold uppercase"
@@ -256,7 +256,7 @@ export default function TitleDetail() {
             )}
             {data.mediaType === 'tv' && data.numberOfSeasons && (
               <span className="inline-flex items-center gap-1">
-                <Layers size={14} /> {data.numberOfSeasons} {data.numberOfSeasons === 1 ? 'Season' : 'Seasons'}
+                <Layers size={14} /> {data.numberOfSeasons} {data.numberOfSeasons === 1 ? 'season' : 'seasons'}
               </span>
             )}
             {runtimeLabel && (
@@ -276,7 +276,7 @@ export default function TitleDetail() {
         {hasAnyScore(ratingQuery.data) ? (
           <RatingBadges rating={ratingQuery.data} size="lg" />
         ) : (
-          data.rating != null && (
+          data.rating != null && data.rating > 0 && (
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-gold" title="TMDB user score">
               <Star size={16} fill="currentColor" /> {data.rating.toFixed(1)}
               <span className="text-[11px] font-normal text-muted-foreground">TMDB</span>

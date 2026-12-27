@@ -23,13 +23,14 @@ function openPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const app = () => <QueryClientProvider client={client}><MemoryRouter><Tonight /></MemoryRouter></QueryClientProvider>;
   const view = render(app());
-  return { rerender: () => view.rerender(app()) };
+  return { rerender: () => view.rerender(app()), unmount: view.unmount };
 }
 const results = () => screen.getByRole('region', { name: 'Your options' });
 const card = async (title: string) => (await within(results()).findByText(title)).closest('article') as HTMLElement;
 const titles = () => screen.queryAllByRole('article').map((article) => article.querySelector('h3')!.textContent);
 
 beforeEach(() => {
+  window.localStorage.clear();
   Object.assign(state, { watched: [], opinions: {}, watchlist: [], isLoading: false, isAuthenticated: false });
   state.addToWatchlistAsync.mockReset();
   vi.mocked(discover).mockReset().mockImplementation(async (type, { lane, page }) => (type === 'movie' && lane === 'indian' && page === 1 ? fixtures : []));
@@ -67,12 +68,24 @@ describe('Tonight picks', () => {
     await user.click(screen.getByRole('button', { name: 'Light & funny' }));
     expect(screen.getByRole('button', { name: 'Light & funny' })).toHaveAttribute('aria-pressed', 'true');
     await user.selectOptions(screen.getByLabelText(/Time available/), '90');
+    await waitFor(() => expect(discover).toHaveBeenLastCalledWith('tv', expect.objectContaining({ maxRuntime: 90 })));
     await user.click(screen.getByLabelText('Netflix'));
     const match = await card('Comedy choice');
     expect(within(match).getByText('• Comedy fits your mood')).toBeInTheDocument();
     expect(within(match).getByText('• 90 min')).toBeInTheDocument();
     expect(titles()).toEqual(['Comedy choice']);
     expect(within(match).getByRole('link', { name: 'Sign in to save' })).toHaveAttribute('href', '/login');
+  });
+
+  it('remembers the services someone pays for, but not the mood', async () => {
+    const user = userEvent.setup();
+    const { unmount } = openPage();
+    await user.click(screen.getByLabelText('Netflix'));
+    await user.click(screen.getByRole('button', { name: 'Light & funny' }));
+    unmount();
+    openPage();
+    expect(screen.getByLabelText('Netflix')).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Any mood' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('asks for one format when only shows are wanted', async () => {
