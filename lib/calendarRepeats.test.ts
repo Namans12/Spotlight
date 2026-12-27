@@ -123,6 +123,12 @@ describe('a foreign list date once the Indian one is known', () => {
     expect(await month([listed({ confirmed: { tmdbId: 77, releaseDate: '2027-03-05', observedAt: '2026-12-25T00:37:00Z', createdAt: '2026-12-01T00:00:00Z' } })])).toEqual([]);
     expect(await month([listed({ confirmed: null })])).toHaveLength(1);
   });
+
+  it('stays when the only match is a name shared with a film months away', async () => {
+    const other = { tmdbId: 5, releaseDate: '2027-06-20', observedAt: '2026-12-25T00:37:00Z', createdAt: '2026-12-01T00:00:00Z' };
+    expect(await month([listed({ tmdb_id: null, confirmed: other })])).toHaveLength(1);
+    expect(await month([listed({ tmdb_id: null, confirmed: { ...other, releaseDate: '2027-04-10' } })])).toEqual([]);
+  });
 });
 
 describe('a date checked by hand', () => {
@@ -209,6 +215,10 @@ describe.skipIf(!DSN)('against PostgreSQL', () => {
       INSERT INTO calendar_entries (release_date, title, language, entry_type, source, source_url, origin, tmdb_id, media_type, evidence, source_key, created_at)
       VALUES (${date}, 'King 100', 'te', 'Movie', 'TMDB', 'https://www.themoviedb.org/movie/1511403', ${origin}, 1511403, 'movie', ${evidence(observed)}, ${`king:${date}`}, '2026-11-01')`;
     const december = async () => (await getCalendarMonth(sql, '2026-12', 'IN')).map((entry) => entry.tmdbId);
+    // The Wikipedia copy has no TMDB id of its own; its review supplies one.
+    await sql`
+      INSERT INTO calendar_entries (release_date, title, language, entry_type, source, source_url, origin, media_type, source_key, created_at)
+      VALUES ('2026-12-24', 'King 100', 'te', 'Movie', 'wikipedia', 'https://en.wikipedia.org/wiki/List_of_Telugu_films_of_2026', 'wikipedia', 'movie', 'king:wiki', '2026-11-01')`;
     await king('2026-12-24', 'tmdb_upcoming', '2026-11-10T03:57:00Z');
     await king('2027-02-05', 'csv_seed', '2026-12-26T00:37:00Z');
     expect(await december()).toEqual([1511403]);

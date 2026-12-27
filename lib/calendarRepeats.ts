@@ -12,6 +12,8 @@ const SAME_RUN_MS = DAY_MS / 2;
 /** How long a hand-checked date outranks a different one from TMDB. */
 export const REVIEW_HOLDS_MS = 7 * DAY_MS;
 
+export const daysApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / DAY_MS;
+
 /** The later of when TMDB last carried a date and when someone checked it. */
 export function lastChecked(...times: unknown[]): string | null {
   const known = times.filter((time): time is string => typeof time === "string" && Number.isFinite(Date.parse(time)));
@@ -104,6 +106,6 @@ export function hideRepeatedListings(all: CalendarEntryDTO[], moved: MovedListin
     }
     if (key && abandoned.has(`${key}@${entry.releaseDate}`)) return false;
     return !matches.some((match) =>
-      Math.abs(Date.parse(match.releaseDate) - Date.parse(entry.releaseDate)) <= NEARBY_DAYS * DAY_MS);
+      daysApart(match.releaseDate, entry.releaseDate) <= NEARBY_DAYS);
   });
 }

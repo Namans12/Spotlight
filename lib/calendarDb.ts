@@ -5,7 +5,7 @@ import { reviewedCalendarEntry, reviewedTmdbReviewAfterEvidence } from "./calend
 import { reviewFreshness } from "../shared/calendarFreshness.js";
 import { isWithheld } from "./calendarGuard.js";
 import { isGlobalAirDate, prominenceOf, readSignals } from "./calendarSignals.js";
-import { dateHasMoved, hideRepeatedListings, lastChecked, REVIEW_HOLDS_MS, type MovedListing, type RecordedDate } from "./calendarRepeats.js";
+import { dateHasMoved, daysApart, hideRepeatedListings, lastChecked, REVIEW_HOLDS_MS, type MovedListing, type RecordedDate } from "./calendarRepeats.js";
 import { hasUnverifiedEditorialTmdbIdentity, reviewedEditorialDateConflict, reviewedEditorialTmdbIdentity } from "./calendarIdentity.js";
 
 /** Only merge observations when all event dimensions are known and agree.
@@ -61,9 +61,9 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
         WHERE confirmed.id <> calendar_entries.id AND confirmed.origin = 'tmdb_upcoming' AND confirmed.media_type = 'movie'
           AND confirmed.evidence->>'date_source' = 'tmdb_regional_theatrical' AND confirmed.evidence->>'region' = ${region}
           AND confirmed.evidence->>'tmdb_missing_since' IS NULL
-          AND ((confirmed.tmdb_id = calendar_entries.tmdb_id AND abs(confirmed.release_date - calendar_entries.release_date) <= 180) OR
-               (lower(confirmed.title) = lower(calendar_entries.title) AND confirmed.language = calendar_entries.language
-                 AND abs(confirmed.release_date - calendar_entries.release_date) <= 60))
+          AND (confirmed.tmdb_id = calendar_entries.tmdb_id OR
+               (lower(confirmed.title) = lower(calendar_entries.title) AND confirmed.language = calendar_entries.language))
+          AND abs(confirmed.release_date - calendar_entries.release_date) <= 180
         ORDER BY left(confirmed.evidence->>'observed_at', 10) DESC, abs(confirmed.release_date - calendar_entries.release_date) LIMIT 1
       ) END AS confirmed
     FROM calendar_entries
@@ -204,11 +204,16 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     // that row would only show the same film twice, once on a day it does not open.
     const bare = !review && !identityReview && !identityDateConflict && kind === 'unknown';
     const confirmed: (RecordedDate & { tmdbId: number | null }) | null = row.confirmed ?? null;
-    if (confirmed && row.origin !== 'tmdb_upcoming' && !regionalEvidence && review?.type !== 'regional' &&
+    // The row's own TMDB id, or the one a reviewer matched it to.
+    const filmId = review && 'reviewedTmdbId' in review && review.reviewedTmdbId != null ? review.reviewedTmdbId : row.tmdb_id;
+    const sameFilm = confirmed != null && filmId != null && Number(confirmed.tmdbId) === Number(filmId);
+    // A shared name alone counts only when the dates are close.
+    const close = confirmed != null && (sameFilm || daysApart(confirmed.releaseDate, String(row.release_date)) <= 60);
+    if (confirmed && close && row.origin !== 'tmdb_upcoming' && !regionalEvidence && review?.type !== 'regional' &&
         !(bare && confirmed.releaseDate === String(row.release_date))) continue;
     // A date someone checked by hand gives way once TMDB has carried another one
     // for the same film well after that check: the film was postponed.
-    if (confirmed && row.tmdb_id != null && Number(confirmed.tmdbId) === Number(row.tmdb_id) && (review || row.origin !== 'tmdb_upcoming') &&
+    if (confirmed && sameFilm && (review || row.origin !== 'tmdb_upcoming') &&
         dateHasMoved(String(row.release_date), lastChecked(row.evidence?.observed_at, review?.checkedAt), [confirmed], REVIEW_HOLDS_MS)) continue;
     const parts = splitPlatformField(row.platform_or_distributor);
     const platforms = globalPremiere || review?.type === 'season' || review?.type === 'event' ? [] : kind === "streaming" ? normalizePlatforms(parts.filter(isKnownStreamer)) : parts;
