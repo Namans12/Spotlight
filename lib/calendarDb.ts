@@ -5,7 +5,7 @@ import { reviewedCalendarEntry, reviewedTmdbReviewAfterEvidence } from "./calend
 import { reviewFreshness } from "../shared/calendarFreshness.js";
 import { isWithheld } from "./calendarGuard.js";
 import { isGlobalAirDate, prominenceOf, readSignals } from "./calendarSignals.js";
-import { dateHasMoved, hideRepeatedListings, type MovedListing } from "./calendarRepeats.js";
+import { dateHasMoved, hideRepeatedListings, lastChecked, REVIEW_HOLDS_MS, type MovedListing, type RecordedDate } from "./calendarRepeats.js";
 import { hasUnverifiedEditorialTmdbIdentity, reviewedEditorialDateConflict, reviewedEditorialTmdbIdentity } from "./calendarIdentity.js";
 
 /** Only merge observations when all event dimensions are known and agree.
@@ -52,17 +52,20 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
           AND redated.region IS NOT DISTINCT FROM calendar_entries.evidence->>'region'
           AND redated.season IS NOT DISTINCT FROM calendar_entries.evidence->>'season_number'
       ) END AS recorded_dates,
-      -- The nearest India cinema date TMDB confirms for a film this row lists from elsewhere.
-      CASE WHEN origin <> 'tmdb_upcoming' AND media_type = 'movie' THEN (
-        SELECT confirmed.release_date::text FROM calendar_entries confirmed
-        WHERE confirmed.origin = 'tmdb_upcoming' AND confirmed.media_type = 'movie'
+      -- The India cinema date TMDB last confirmed for this film, from TMDB's own rows only:
+      -- a list row's TMDB link may never have been verified.
+      CASE WHEN media_type = 'movie' THEN (
+        SELECT jsonb_build_object('tmdbId', confirmed.tmdb_id, 'releaseDate', confirmed.release_date::text, 'observedAt', confirmed.evidence->>'observed_at',
+          'createdAt', confirmed.created_at)
+        FROM calendar_entries confirmed
+        WHERE confirmed.id <> calendar_entries.id AND confirmed.origin = 'tmdb_upcoming' AND confirmed.media_type = 'movie'
           AND confirmed.evidence->>'date_source' = 'tmdb_regional_theatrical' AND confirmed.evidence->>'region' = ${region}
           AND confirmed.evidence->>'tmdb_missing_since' IS NULL
-          AND (confirmed.tmdb_id = calendar_entries.tmdb_id OR
-               (lower(confirmed.title) = lower(calendar_entries.title) AND confirmed.language = calendar_entries.language))
-          AND abs(confirmed.release_date - calendar_entries.release_date) <= 60
-        ORDER BY abs(confirmed.release_date - calendar_entries.release_date) LIMIT 1
-      ) END AS confirmed_date
+          AND ((confirmed.tmdb_id = calendar_entries.tmdb_id AND abs(confirmed.release_date - calendar_entries.release_date) <= 180) OR
+               (lower(confirmed.title) = lower(calendar_entries.title) AND confirmed.language = calendar_entries.language
+                 AND abs(confirmed.release_date - calendar_entries.release_date) <= 60))
+        ORDER BY left(confirmed.evidence->>'observed_at', 10) DESC, abs(confirmed.release_date - calendar_entries.release_date) LIMIT 1
+      ) END AS confirmed
     FROM calendar_entries
     WHERE date_trunc('month', release_date::timestamp) = date_trunc('month', ${monthStart}::date)
       AND (evidence->>'region' IS NULL OR evidence->>'region' = ${region} OR
@@ -200,8 +203,13 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     // Lists of foreign films carry the foreign date. Once the India date is known,
     // that row would only show the same film twice, once on a day it does not open.
     const bare = !review && !identityReview && !identityDateConflict && kind === 'unknown';
-    if (row.confirmed_date && !regionalEvidence && review?.type !== 'regional' &&
-        !(bare && row.confirmed_date === String(row.release_date))) continue;
+    const confirmed: (RecordedDate & { tmdbId: number | null }) | null = row.confirmed ?? null;
+    if (confirmed && row.origin !== 'tmdb_upcoming' && !regionalEvidence && review?.type !== 'regional' &&
+        !(bare && confirmed.releaseDate === String(row.release_date))) continue;
+    // A date someone checked by hand gives way once TMDB has carried another one
+    // for the same film well after that check: the film was postponed.
+    if (confirmed && row.tmdb_id != null && Number(confirmed.tmdbId) === Number(row.tmdb_id) && (review || row.origin !== 'tmdb_upcoming') &&
+        dateHasMoved(String(row.release_date), lastChecked(row.evidence?.observed_at, review?.checkedAt), [confirmed], REVIEW_HOLDS_MS)) continue;
     const parts = splitPlatformField(row.platform_or_distributor);
     const platforms = globalPremiere || review?.type === 'season' || review?.type === 'event' ? [] : kind === "streaming" ? normalizePlatforms(parts.filter(isKnownStreamer)) : parts;
     add({ releaseDate: String(row.release_date), title: row.title, language: review && 'correctedLanguage' in review ? review.correctedLanguage : row.language,

@@ -120,8 +120,31 @@ describe('a foreign list date once the Indian one is known', () => {
   const listed = (over: Record<string, unknown>) => wikiFilm({ origin: 'csv_seed', source: 'csv', source_url: null, tmdb_id: 77, release_date: '2027-03-01', ...over });
 
   it('is left out, so the film is not shown on a day it does not open here', async () => {
-    expect(await month([listed({ confirmed_date: '2027-03-05' })])).toEqual([]);
-    expect(await month([listed({ confirmed_date: null })])).toHaveLength(1);
+    expect(await month([listed({ confirmed: { tmdbId: 77, releaseDate: '2027-03-05', observedAt: '2026-12-25T00:37:00Z', createdAt: '2026-12-01T00:00:00Z' } })])).toEqual([]);
+    expect(await month([listed({ confirmed: null })])).toHaveLength(1);
+  });
+});
+
+describe('a date checked by hand', () => {
+  // King 100: reviewed for 24 December on 13 November 2026.
+  const reviewed = (confirmed: unknown) => getCalendarMonth(vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([tmdbFilm({
+    title: 'King 100', language: 'te', tmdb_id: 1511403, release_date: '2026-12-24', source_url: 'https://www.themoviedb.org/movie/1511403',
+    evidence: { ...tmdbFilm().evidence, source_url: 'https://www.themoviedb.org/movie/1511403', observed_at: '2026-11-10T03:57:00Z' }, confirmed,
+  })]) as unknown as postgres.Sql, '2026-12', 'IN');
+  const newer = { tmdbId: 1511403, releaseDate: '2027-03-05', observedAt: '2026-12-27T20:52:00Z', createdAt: '2026-12-01T00:00:00Z' };
+
+  it('gives way once TMDB has carried another date for the same film well after the check', async () => {
+    expect(await reviewed(null)).toHaveLength(1);
+    expect(await reviewed(newer)).toEqual([]);
+  });
+
+  it.each([
+    ['TMDB only said so around the time of the check', { observedAt: '2026-11-15T00:00:00Z' }],
+    ['the other date belongs to another film of that name', { tmdbId: 5 }],
+    ['TMDB still has the same date', { releaseDate: '2026-12-24' }],
+    ['the other date first appeared after the film had opened', { createdAt: '2026-12-26T00:00:00Z' }],
+  ])('holds when %s', async (_reason, over) => {
+    expect(await reviewed({ ...newer, ...over })).toHaveLength(1);
   });
 });
 
@@ -178,6 +201,20 @@ describe.skipIf(!DSN)('against PostgreSQL', () => {
     const shown = (await getCalendarMonth(sql, '2027-05', 'IN')).map((entry) => `${entry.title} ${entry.language}`).sort();
     expect(shown).toEqual(['Film 11 ta', 'Film 12 hi']);
     expect((await getCalendarMonth(sql, '2027-06', 'IN')).map((entry) => entry.title)).toEqual(['Film 11']);
+  });
+
+  it('drops a reviewed date for the newest one TMDB carries, and keeps a list row that only an unverified row contradicts', async () => {
+    const evidence = (observed: string) => sql.json({ region: 'IN', date_source: 'tmdb_regional_theatrical', source_url: 'https://www.themoviedb.org/movie/1511403', observed_at: observed });
+    const king = (date: string, origin: string, observed: string) => sql`
+      INSERT INTO calendar_entries (release_date, title, language, entry_type, source, source_url, origin, tmdb_id, media_type, evidence, source_key, created_at)
+      VALUES (${date}, 'King 100', 'te', 'Movie', 'TMDB', 'https://www.themoviedb.org/movie/1511403', ${origin}, 1511403, 'movie', ${evidence(observed)}, ${`king:${date}`}, '2026-11-01')`;
+    const december = async () => (await getCalendarMonth(sql, '2026-12', 'IN')).map((entry) => entry.tmdbId);
+    await king('2026-12-24', 'tmdb_upcoming', '2026-11-10T03:57:00Z');
+    await king('2027-02-05', 'csv_seed', '2026-12-26T00:37:00Z');
+    expect(await december()).toEqual([1511403]);
+    await king('2027-03-05', 'tmdb_upcoming', '2026-12-27T20:52:00Z');
+    expect(await december()).toEqual([]);
+    expect((await getCalendarMonth(sql, '2027-03', 'IN')).map((entry) => entry.tmdbId)).toEqual([1511403]);
   });
 
   it('finds a date that moved to another month, and only within the same region', async () => {
