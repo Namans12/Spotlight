@@ -21,7 +21,6 @@ import {
   LogIn,
   Info,
   ChevronDown,
-  PanelLeftClose,
 } from 'lucide-react';
 
 interface NavItem {
@@ -131,6 +130,32 @@ function SidebarLink({ item, expanded, onNavigate }: { item: NavItem; expanded: 
   );
 }
 
+/** Hides the sidebar. The arrow's two edges are the sides of a beam of light,
+ *  which brightens as the arrow leans towards the edge the sidebar closes to. */
+function HideButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" onClick={onClick} aria-label="Hide sidebar" className="group grid size-control shrink-0 place-items-center rounded-full">
+          <span className="grid size-8 place-items-center rounded-full border border-accent/20 bg-accent/5 text-accent/80 transition-all duration-200 group-hover:border-accent/50 group-hover:bg-accent/10 group-hover:text-accent group-hover:shadow-[0_0_16px_-2px] group-hover:shadow-accent/40 group-active:scale-95">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden className="transition-transform duration-200 group-hover:-translate-x-0.5">
+              <defs>
+                <linearGradient id="hide-beam" x1="5" y1="0" x2="16.5" y2="0" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="currentColor" stopOpacity="0.85" />
+                  <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <path d="M5 10 16.5 .8v18.4Z" fill="url(#hide-beam)" className="opacity-60 transition-opacity duration-200 group-hover:opacity-100" />
+              <path d="M10.5 5.6 5 10l5.5 4.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">Hide sidebar</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** The drawer body, shared by the desktop column and the mobile sheet. */
 function SidebarBody({ expanded, onNavigate }: { expanded: boolean; onNavigate?: () => void }) {
   const groups = useNavGroups();
@@ -160,17 +185,7 @@ function SidebarBody({ expanded, onNavigate }: { expanded: boolean; onNavigate?:
             Spotlight
           </span>
         </button>
-        {expanded && (
-          <button
-            type="button"
-            onClick={toggle}
-            aria-label="Hide sidebar"
-            title="Hide sidebar"
-            className="grid size-control shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-          >
-            <PanelLeftClose size={20} />
-          </button>
-        )}
+        {expanded && <HideButton onClick={toggle} />}
       </div>
 
       <nav aria-label="Pages" className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain hide-scrollbar py-4">
