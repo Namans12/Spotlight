@@ -141,11 +141,19 @@ function HideButton({ onClick }: { onClick: () => void }) {
             <defs>
               <radialGradient id="hide-arrow-light" cx="5" cy="12" r="17" gradientUnits="userSpaceOnUse">
                 <stop stopColor="currentColor" stopOpacity="0.9" />
+                <stop offset="0.35" stopColor="currentColor" stopOpacity="0.5" />
+                <stop offset="0.7" stopColor="currentColor" stopOpacity="0.14" />
                 <stop offset="1" stopColor="currentColor" stopOpacity="0" />
               </radialGradient>
+              <linearGradient id="hide-arrow-line" x1="5" y1="0" x2="19.8" y2="0" gradientUnits="userSpaceOnUse">
+                <stop stopColor="currentColor" />
+                <stop offset="0.5" stopColor="currentColor" />
+                <stop offset="1" stopColor="currentColor" />
+              </linearGradient>
             </defs>
-            <path className="hide-arrow-light" d="M5 12 23 0v24Z" fill="url(#hide-arrow-light)" stroke="none" />
-            <path className="hide-arrow-line" d="M5 12h14" />
+            {/* Its first two edges lie along the opened head, so the light fills it. */}
+            <path className="hide-arrow-light" d="M5 12 10.5 4.7 22 1v22l-11.5-3.7Z" fill="url(#hide-arrow-light)" stroke="none" />
+            <path d="M5 12h14" stroke="url(#hide-arrow-line)" />
             <path className="hide-arrow-top" d="M5 12l5-5" />
             <path className="hide-arrow-bottom" d="M5 12l5 5" />
           </svg>
