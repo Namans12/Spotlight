@@ -27,6 +27,8 @@ STREAMING_NETWORKS = {'HBO', 'FX', *json.loads(
     (Path(__file__).resolve().parents[1] / 'shared' / 'platforms.json').read_text(encoding='utf-8'))['streamingNetworks']}
 DEFAULT_COUNTRIES = 'IN,US,GB,KR'
 MAX_SEASON_LOOKUPS = 400
+# Leaves most of the lookups for shows nobody here has saved yet.
+MAX_SAVED_SHOWS = 150
 RETURNING_SERIES = 0
 
 UPSERT = """
@@ -183,9 +185,10 @@ def collect_seasons(session, key, ranges, saved=(), fetch=discover, details=None
 
 
 def saved_shows(cur) -> list[int]:
-    """Shows someone has saved, so their next season is never missed. Ids only:
-    this runs in a public log."""
-    cur.execute("SELECT DISTINCT tmdb_id FROM watchlist_items WHERE media_type = 'tv' ORDER BY tmdb_id")
+    """The shows people saved most recently, watched ones included: those are the
+    ones whose next season matters. Ids only: this runs in a public log."""
+    cur.execute("""SELECT tmdb_id FROM watchlist_items WHERE media_type = 'tv'
+                   GROUP BY tmdb_id ORDER BY max(added_at) DESC, tmdb_id LIMIT %s""", (MAX_SAVED_SHOWS,))
     return [row[0] for row in cur.fetchall()]
 
 

@@ -116,3 +116,15 @@ def test_global_event_upsert_is_idempotent():
             cur.execute(sync.UPSERT, row)
             cur.execute('SELECT count(*), min(evidence->>\'date_source\') FROM calendar_entries')
             assert cur.fetchone() == (1, 'tmdb_global_first_air')
+
+
+@pytest.mark.skipif(not os.getenv('SPOTLIGHT_TEST_DATABASE_URL'), reason='requires disposable PostgreSQL')
+def test_saved_shows_leave_room_for_discovered_ones(monkeypatch):
+    import psycopg
+    monkeypatch.setattr(sync, 'MAX_SAVED_SHOWS', 2)
+    with psycopg.connect(os.environ['SPOTLIGHT_TEST_DATABASE_URL'], client_encoding='UTF8') as conn, conn.cursor() as cur:
+        cur.execute('CREATE TEMP TABLE watchlist_items (tmdb_id bigint, media_type text, bucket text, added_at timestamptz)')
+        cur.execute("""INSERT INTO watchlist_items VALUES (1,'tv','watchlist','2026-01-01'), (2,'tv','watched','2026-03-01'),
+            (3,'tv','watchlist','2026-02-01'), (2,'tv','custom','2026-01-01'), (4,'movie','watchlist','2026-04-01')""")
+        assert sync.saved_shows(cur) == [2, 3]
+    assert sync.MAX_SAVED_SHOWS < sync.MAX_SEASON_LOOKUPS
