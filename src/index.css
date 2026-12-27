@@ -161,6 +161,7 @@
   100% { opacity: 0; transform: scale(1.03); }
 }
 @keyframes hide-arrow-flare {
+  0% { opacity: 0; }
   40% { opacity: 1; }
 }
 @keyframes meteor {
@@ -236,25 +237,34 @@
     );
   }
 
-  /* The hide-sidebar arrow. Pointing at it, or reaching it by keyboard, bursts
-     its line into light that thins to a glow, and opens its head. Only transform
-     and opacity move, which the browser animates without redrawing the page. */
+  /* The hide-sidebar arrow. Pointing at it, or reaching it by keyboard, dissolves
+     its line from the tail inwards as light spreads out of it to fill the opening
+     head, flares, and thins to a glow. */
   .hide-arrow path {
     transform-origin: 5px 12px;
-    transition: transform 0.35s var(--ease-emphasized), opacity 0.35s ease;
+    transition: transform 0.45s var(--ease-emphasized), opacity 0.45s ease;
   }
   .hide-arrow-light {
     opacity: 0;
     transform: scaleY(0.08);
   }
-  .hide-arrow:is(:hover, :focus-visible) .hide-arrow-light {
-    opacity: 0.45;
-    transform: none;
-    animation: hide-arrow-flare 0.7s ease-out;
+  #hide-arrow-line stop {
+    stop-opacity: 1;
+    transition: stop-opacity 0.3s ease-in-out;
   }
-  .hide-arrow:is(:hover, :focus-visible) .hide-arrow-line {
-    opacity: 0;
-    transform: scaleX(1.2);
+  .hide-arrow:is(:hover, :focus-visible) .hide-arrow-light {
+    opacity: 0.5;
+    transform: none;
+    animation: hide-arrow-flare 0.9s ease-in-out;
+  }
+  .hide-arrow:is(:hover, :focus-visible) #hide-arrow-line stop {
+    stop-opacity: 0;
+  }
+  .hide-arrow:is(:hover, :focus-visible) #hide-arrow-line stop:nth-child(2) {
+    transition-delay: 0.08s;
+  }
+  .hide-arrow:is(:hover, :focus-visible) #hide-arrow-line stop:first-child {
+    transition-delay: 0.16s;
   }
   .hide-arrow:is(:hover, :focus-visible) .hide-arrow-top {
     transform: rotate(-8deg) scale(1.3);
