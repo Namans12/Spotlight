@@ -1,4 +1,4 @@
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { WatchedList } from '@/components/watchlist/WatchedList';
 import type { Movie } from '@/types/movie';
@@ -15,7 +15,7 @@ export default function Watched() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="font-display text-lg font-semibold text-foreground">Watched</h2>
-        <span className="text-xs text-muted-foreground">{wl.watched.length} completed</span>
+        <Link to="/wrapped" className="text-xs font-semibold text-accent hover:underline">See your year</Link>
       </div>
       <WatchedList
         items={wl.watched}

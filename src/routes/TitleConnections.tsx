@@ -157,7 +157,7 @@ export default function TitleConnections() {
     onSuccess: (_data, target) => {
       queryClient.invalidateQueries({ queryKey: ['relations'] });
       toast.success('Hidden from this title', {
-        description: `${target.mediaType === 'tv' ? 'Series' : 'Film'} removed from these connections.`,
+        description: `${target.mediaType === 'tv' ? 'Show' : 'Movie'} removed from these connections.`,
       });
     },
     onError: (err: Error) => toast.error(err.message),

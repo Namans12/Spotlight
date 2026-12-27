@@ -129,7 +129,7 @@ export default function PersonDetail() {
                         : 'bg-secondary text-secondary-foreground hover:bg-card-hover'
                     }`}
                   >
-                    {value === 'all' ? 'All' : value === 'movie' ? 'Films' : 'Series'} {counts[value]}
+                    {value === 'all' ? 'All' : value === 'movie' ? 'Movies' : 'Shows'} {counts[value]}
                   </button>
                 ))}
               </div>

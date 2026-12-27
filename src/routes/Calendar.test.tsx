@@ -42,6 +42,9 @@ function entry(overrides: Partial<CalendarEntryDTO>): CalendarEntryDTO {
   };
 }
 
+/** A line of facts is several elements: "Season 3 · Hindi". */
+const factLine = (text: string) => screen.findByText((_content, element) => element?.tagName === 'P' && element.textContent === text);
+
 async function openDetails(title: string) {
   await userEvent.setup().click(await screen.findByRole('button', { name: `Release details for ${title}` }));
 }
@@ -70,20 +73,24 @@ function renderCalendar(initialEntries = ['/calendar?month=2026-08']) {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   resetWatchlistStub();
   vi.mocked(fetchCalendarMonth).mockReset();
   vi.mocked(fetchSeasonsBatch).mockReset().mockResolvedValue({});
 });
 
 describe('Calendar language display and filter', () => {
-  it('shows unconfirmed release types separately from cinema releases', async () => {
+  it('keeps a title with no known release type out of the way until asked', async () => {
     vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [entry({ title: 'Unconfirmed film', kind: 'unknown', isTheatrical: false, region: null })] });
     renderCalendar();
-    expect(await screen.findByText('Unconfirmed film')).toBeInTheDocument();
+    expect(await screen.findByText('Not confirmed for India')).toBeInTheDocument();
+    expect(screen.queryByText('Unconfirmed film')).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show 1 title' }));
+    expect(screen.getByText('Unconfirmed film')).toBeInTheDocument();
     await openDetails('Unconfirmed film');
     expect(screen.getByText(/Release type unknown/)).toBeInTheDocument();
     await userEvent.setup().keyboard('{Escape}');
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'In Cinemas' }));
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'In cinemas' }));
     expect(screen.queryByText('Unconfirmed film')).not.toBeInTheDocument();
   });
   const entries = [
@@ -140,6 +147,33 @@ describe('Calendar language display and filter', () => {
     await waitFor(() => expect(screen.queryByText('Bharat Desh Hai Mera')).not.toBeInTheDocument());
   });
 
+  it('sets aside foreign films whose only date is not an Indian one, and keeps Indian ones', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries: [
+      entry({ title: 'American date', language: 'en', evidenceStatus: 'unverified' }),
+      entry({ title: 'Hindi film', language: 'hi', tmdbId: 2, evidenceStatus: 'unverified' }),
+      entry({ title: 'Confirmed import', language: 'en', tmdbId: 3, evidenceStatus: 'regional' }),
+    ] });
+    renderCalendar();
+    expect(await screen.findByText('Hindi film')).toBeInTheDocument();
+    expect(screen.getByText('Confirmed import')).toBeInTheDocument();
+    expect(screen.queryByText('American date')).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show 1 title' }));
+    expect(screen.getByText('American date')).toBeInTheDocument();
+  });
+
+  it('remembers the chosen languages on the next visit', async () => {
+    vi.mocked(fetchCalendarMonth).mockResolvedValue({ month: '2026-08', entries });
+    const user = userEvent.setup();
+    const { unmount } = renderCalendar();
+    await screen.findByText('Judaa');
+    await user.click(screen.getByRole('button', { name: /language/i }));
+    await user.click(within(await screen.findByRole('dialog')).getByText('Kannada'));
+    unmount();
+    renderCalendar();
+    expect(await screen.findByText('Brahmakamala')).toBeInTheDocument();
+    expect(screen.queryByText('Judaa')).not.toBeInTheDocument();
+  });
+
   it('two languages that both mean Chinese collapse into one filter option', async () => {
     vi.mocked(fetchCalendarMonth).mockResolvedValue({
       month: '2026-08',
@@ -172,7 +206,7 @@ describe('Calendar season count', () => {
     renderCalendar();
 
     expect(await screen.findByText('Game of Thrones')).toBeInTheDocument();
-    expect(await screen.findByText('8 Seasons')).toBeInTheDocument();
+    expect(await factLine('8 seasons · English')).toBeInTheDocument();
   });
 
   it('never asks the seasons cache about a movie entry', async () => {
@@ -199,8 +233,8 @@ describe('Calendar season count', () => {
   });
 });
 
-describe('Calendar origin-region bracket', () => {
-  it('shows a foreign home-market date in parentheses next to the language', async () => {
+describe('Calendar home-market date', () => {
+  it('shows a foreign home-market date next to the language', async () => {
     vi.mocked(fetchCalendarMonth).mockResolvedValue({
       month: '2026-08',
       entries: [
@@ -215,10 +249,12 @@ describe('Calendar origin-region bracket', () => {
     renderCalendar();
 
     expect(await screen.findByText('ChaO')).toBeInTheDocument();
-    expect(screen.getByText('(JP: 15th Aug)')).toBeInTheDocument();
+    expect(await factLine('Japanese · JP 15 Aug')).toBeInTheDocument();
+    await openDetails('ChaO');
+    expect(screen.getByText('Opens in India on 21 Aug. The JP date is 15 Aug.')).toBeInTheDocument();
   });
 
-  it('shows no bracket when there is nothing extra to say', async () => {
+  it('shows the language alone when there is nothing extra to say', async () => {
     vi.mocked(fetchCalendarMonth).mockResolvedValue({
       month: '2026-08',
       entries: [entry({ title: 'Brahmakamala', language: 'kn', originRegion: null, originReleaseDate: null })],
@@ -226,7 +262,7 @@ describe('Calendar origin-region bracket', () => {
     renderCalendar();
 
     await screen.findByText('Brahmakamala');
-    expect(screen.queryByText(/^\(/)).not.toBeInTheDocument();
+    expect(screen.getByText('Kannada')).toBeInTheDocument();
   });
 });
 
@@ -309,7 +345,7 @@ describe('Calendar event details', () => {
       seasonPremiere: { season: 3, coverage: 'Prime Video announced a premiere in over 240 countries and territories', source: 'Amazon', sourceUrl: 'https://example.com/announcement', checkedAt: '2026-11-10' },
     })] });
     renderCalendar();
-    expect(await screen.findByText('Season 3 premiere')).toBeInTheDocument();
+    expect(await factLine('Season 3 · Hindi')).toBeInTheDocument();
     await openDetails('Reviewed show');
     expect(screen.getByText(/Local date and availability unknown/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Amazon' })).toHaveAttribute('href', 'https://example.com/announcement');
@@ -433,7 +469,7 @@ describe('Calendar smaller releases', () => {
       isTheatrical: false, region: null, networks: ['HBO'], listedIn: ['JioHotstar'],
       seasonPremiere: { season: 4, coverage: 'First airs anywhere', source: 'TMDB', sourceUrl: 'https://www.themoviedb.org/tv/1', checkedAt: '2026-08-01' } })] });
     renderCalendar();
-    expect(await screen.findByText('Season 4 premiere')).toBeInTheDocument();
+    expect(await factLine('Season 4 · Hindi')).toBeInTheDocument();
     expect(screen.getByText('Earlier seasons on JioHotstar')).toBeInTheDocument();
     await openDetails('Back Again');
     expect(screen.getByText(/may not cover the new episodes/)).toBeInTheDocument();

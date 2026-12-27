@@ -14,7 +14,7 @@ export default function Watchlist() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="font-display text-lg font-semibold text-foreground">Watch Queue</h2>
+        <h2 className="font-display text-lg font-semibold text-foreground">Watchlist</h2>
         <span className="text-xs text-muted-foreground">{wl.watchlist.length} titles</span>
       </div>
       <WatchlistView

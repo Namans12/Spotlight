@@ -1,4 +1,5 @@
 import { ScrollStrip } from '@/components/ui/scroll-strip';
+import { SectionHeading } from '@/components/ui/section-heading';
 import { Movie } from '@/types/movie';
 import { PosterCard } from '@/components/release/PosterCard';
 import { fromMovie } from '@/types/digest';
@@ -40,11 +41,7 @@ export function PosterRow({ title, items, icon, subtitle, reasonFor, onSuppress,
 
   return (
     <section>
-      <div className="flex items-baseline gap-2 mb-3">
-        {icon && <span className="text-accent shrink-0 self-center">{icon}</span>}
-        <h3 className="font-display text-lg font-semibold text-foreground leading-none">{title}</h3>
-        {subtitle && <span className="text-xs text-muted-foreground truncate">{subtitle}</span>}
-      </div>
+      <SectionHeading title={title} icon={icon} note={subtitle} />
       <ScrollStrip arrows label={title} className="flex gap-3 pb-2 -mx-1 px-1 pt-1">
         {items.map((movie) => (
           <PosterCard

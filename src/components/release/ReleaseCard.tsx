@@ -5,6 +5,8 @@ import { Eye, Clock, Plus, Star, ImageOff, X } from "lucide-react";
 import { ActionButton, type SaveHandler } from "@/components/watchlist/ActionButton";
 import { ReleaseEvidence } from "./ReleaseEvidence";
 import { tmdbPoster } from "@/lib/tmdbImage";
+import { mediaLabel } from "@/lib/format";
+import { MetaLine } from "@/components/ui/meta-line";
 import { FallbackImage } from "@/components/ui/fallback-image";
 
 interface ReleaseCardProps {
@@ -71,19 +73,7 @@ export function ReleaseCard({
       <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5">
         <h3 className="font-medium text-sm text-foreground leading-tight line-clamp-2">{item.title}</h3>
         <div className="flex items-center gap-2 leading-none flex-wrap">
-          {year && <span className="text-[11px] text-muted-foreground">{year}</span>}
-          <span
-            className={`inline-flex items-center text-[10px] font-semibold uppercase leading-none ${
-              item.mediaType === "tv" ? "text-accent" : "text-muted-foreground"
-            }`}
-          >
-            {item.mediaType === "tv" ? "TV" : "Film"}
-          </span>
-          {item.mediaType === "tv" && seasons != null && (
-            <span className="text-[11px] text-muted-foreground">
-              {seasons} {seasons === 1 ? "Season" : "Seasons"}
-            </span>
-          )}
+          <MetaLine parts={[mediaLabel(item.mediaType), year, item.mediaType === "tv" && seasons != null && `${seasons} ${seasons === 1 ? "season" : "seasons"}`]} />
           {item.rating != null && item.rating > 0 && (
             <span className="inline-flex items-center gap-0.5 text-[11px] text-gold leading-none">
               <Star size={12} fill="currentColor" className="shrink-0" />

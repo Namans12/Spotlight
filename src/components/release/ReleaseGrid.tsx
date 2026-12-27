@@ -1,8 +1,9 @@
 import { type ReleaseItem, toMovie } from "@/types/digest";
 import { PosterCard } from "./PosterCard";
 import type { RatingLookup } from "@/hooks/useRatings";
-import { useSeasons } from "@/hooks/useSeasons";
 import { useWatchlistContext } from "@/contexts/watchlist-context";
+import { mediaLabel } from "@/lib/format";
+import { formatDayMonth } from "@/lib/utils";
 
 interface ReleaseGridProps {
   items: ReleaseItem[];
@@ -17,7 +18,6 @@ interface ReleaseGridProps {
 
 export function ReleaseGrid({ items, linkBase, ratingFor, packed = false }: ReleaseGridProps) {
   const wl = useWatchlistContext();
-  const seasonsFor = useSeasons(items);
 
   return (
     <div
@@ -29,7 +29,8 @@ export function ReleaseGrid({ items, linkBase, ratingFor, packed = false }: Rele
           key={`${item.mediaType}-${item.id}-${item.releaseDate}-${item.title}`}
           item={item}
           rating={ratingFor(item.mediaType, item.id)}
-          seasons={seasonsFor(item.mediaType, item.id)}
+          // Everything here is from the same week, so the day says more than the year.
+          meta={[mediaLabel(item.mediaType), formatDayMonth(item.releaseDate)].filter(Boolean).join(' · ')}
           linkTo={linkBase ? `${linkBase}/${item.mediaType}/${item.id}` : undefined}
           // The home digest previously rendered no add controls at all, so the
           // main page offered no way to save anything.

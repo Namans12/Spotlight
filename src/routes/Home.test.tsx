@@ -41,7 +41,7 @@ function release(overrides: Partial<ReleaseItemDTO>): ReleaseItemDTO {
     overview: '',
     tmdb_url: 'https://example.invalid',
     poster_url: null,
-    providers: [],
+    providers: ['Netflix'],
     ...overrides,
   };
 }
@@ -136,11 +136,8 @@ describe('Home platform filter', () => {
   });
 });
 
-describe('Home season count', () => {
-  it('shows a TV card\'s season count once the seasons cache resolves, and never asks about a movie', async () => {
-    vi.mocked(fetchSeasonsBatch).mockResolvedValue({
-      'tv:1668': { tmdbId: 1668, mediaType: 'tv', numberOfSeasons: 10, fetchedAt: '2026-01-01', stale: false },
-    });
+describe('Home cards', () => {
+  it('say what each title is and when it lands, in one format', async () => {
     vi.mocked(fetchDigest).mockResolvedValue(
       digest([
         release({ tmdb_id: 1668, title: 'Friends', media_type: 'tv', providers: ['Netflix'] }),
@@ -150,9 +147,23 @@ describe('Home season count', () => {
     renderHome();
 
     expect(await screen.findByText('Friends')).toBeInTheDocument();
-    expect(await screen.findByText('10 Seasons')).toBeInTheDocument();
-    await waitFor(() => expect(fetchSeasonsBatch).toHaveBeenCalledWith([1668]));
+    expect(screen.getByText('Show · 21 Aug')).toBeInTheDocument();
+    expect(screen.getByText('Movie · 21 Aug')).toBeInTheDocument();
   });
+});
+
+it('sets aside titles with no platform and no rating until asked', async () => {
+  vi.mocked(fetchDigest).mockResolvedValue(digest([
+    release({ tmdb_id: 1, title: 'Known Film' }),
+    release({ tmdb_id: 2, title: 'Rated Film', providers: [], rating: 7.1 }),
+    release({ tmdb_id: 3, title: 'Nowhere Film', providers: [], rating: 0 }),
+  ]));
+  renderHome();
+  expect(await screen.findByText('Known Film')).toBeInTheDocument();
+  expect(screen.getByText('Rated Film')).toBeInTheDocument();
+  expect(screen.queryByText('Nowhere Film')).not.toBeInTheDocument();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Show 1 with no platform announced' }));
+  expect(screen.getByText('Nowhere Film')).toBeInTheDocument();
 });
 
 it('shows every section for a ?section= it does not know', async () => {
@@ -187,8 +198,8 @@ describe('Home new shows and seasons', () => {
     ]);
     renderHome();
     expect(await screen.findByRole('link', { name: 'Returning Show' })).toHaveAttribute('href', '/title/tv/50');
-    expect(screen.getByText('Season 3, first airs 18th Aug')).toBeInTheDocument();
-    expect(screen.getByText(/India availability not confirmed/)).toBeInTheDocument();
+    expect(screen.getByText('Season 3 · 18 Aug')).toBeInTheDocument();
+    expect(screen.getByText('First air dates worldwide')).toBeInTheDocument();
     for (const hidden of ['Next Week Show', 'Obscure Show', 'A Film']) expect(screen.queryByText(hidden)).not.toBeInTheDocument();
     expect(screen.queryByText(/Nothing found for this window/)).not.toBeInTheDocument();
   });

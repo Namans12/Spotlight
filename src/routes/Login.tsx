@@ -88,7 +88,9 @@ export default function Login() {
       <p className="text-xs text-muted-foreground mt-1 mb-6">Your watchlist is private to your account and follows you to any device.</p>
 
       {!scriptReady && !error && <Loader2 size={20} className="animate-spin text-accent mb-4" />}
-      <div ref={buttonRef} />
+      {/* Google's button is a light-scheme frame. Inside a dark-scheme page the
+          browser paints a white box behind it, so this one element opts out. */}
+      <div ref={buttonRef} className="scheme-light" />
 
       {/* Hidden unless this build is the demo deployment — the server refuses
           guest sign-in without DEMO_GUEST=1, so showing the button elsewhere

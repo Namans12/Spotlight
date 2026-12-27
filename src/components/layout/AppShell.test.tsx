@@ -1,6 +1,6 @@
 import { lazy, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
@@ -62,6 +62,7 @@ const ogUrl = () => document.head.querySelector<HTMLMetaElement>('meta[property=
 const sidebarLink = (name: string) => screen.getAllByRole('link', { name })[0];
 
 beforeEach(() => {
+  window.localStorage.clear();
   shellMounts = 0;
   resetWatchlistStub();
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('min-width'), addEventListener() {}, removeEventListener() {} }));
@@ -120,6 +121,42 @@ describe('moving between pages', () => {
     expect(canonical()).toBe('http://localhost:3000/calendar');
     expect(document.title).toMatch(/Release calendar/);
     expect(document.head.querySelector<HTMLMetaElement>('meta[name="description"]')?.content).toMatch(/month by month/);
+  });
+});
+
+describe('the sidebar', () => {
+  it('hides from its own button and comes back from the logo', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    expect(screen.queryByRole('button', { name: 'Hide sidebar' })).not.toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Expand sidebar' })[0]);
+    expect(screen.getByRole('button', { name: 'Hide sidebar' })).toBeInTheDocument();
+  });
+
+  it('folds a group away, remembers it, and still shows every page when narrow', async () => {
+    const user = userEvent.setup();
+    const view = renderApp();
+    const pages = () => screen.getByRole('navigation', { name: 'Pages' });
+    await user.click(screen.getByRole('button', { name: 'My Library' }));
+    expect(within(pages()).queryByRole('link', { name: /Watchlist/ })).not.toBeInTheDocument();
+    expect(within(pages()).getByRole('link', { name: 'Home' })).toBeInTheDocument();
+    view.unmount();
+    renderApp();
+    expect(screen.getByRole('button', { name: 'My Library' })).toHaveAttribute('aria-expanded', 'false');
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    expect(within(pages()).getByRole('link', { name: /Watchlist/ })).toBeInTheDocument();
+  });
+
+  it('does not scroll the page behind it', () => {
+    renderApp();
+    const pages = screen.getByRole('navigation', { name: 'Pages' });
+    const wheel = () => { const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 }); pages.dispatchEvent(event); return event; };
+    expect(wheel().defaultPrevented).toBe(true);
+    // A list long enough to scroll keeps its own scrolling.
+    Object.defineProperty(pages, 'scrollHeight', { configurable: true, value: 900 });
+    Object.defineProperty(pages, 'clientHeight', { configurable: true, value: 300 });
+    expect(wheel().defaultPrevented).toBe(false);
   });
 });
 

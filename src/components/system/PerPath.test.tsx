@@ -44,13 +44,13 @@ describe('PerPath', () => {
       </QueryClientProvider>,
     );
     await screen.findByRole('heading', { name: 'Person 1' });
-    await user.click(screen.getByRole('button', { name: /^Films/ }));
-    expect(screen.getByRole('button', { name: /^Films/ })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: /^Movies/ }));
+    expect(screen.getByRole('button', { name: /^Movies/ })).toHaveAttribute('aria-pressed', 'true');
     await user.click(screen.getByRole('button', { name: 'Read more' }));
 
     await user.click(screen.getByText('next person'));
     await screen.findByRole('heading', { name: 'Person 2' });
-    expect(screen.getByRole('button', { name: /^Films/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /^Movies/ })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: 'Read more' })).toHaveAttribute('aria-expanded', 'false');
   });
 });

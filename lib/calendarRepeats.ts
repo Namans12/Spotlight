@@ -48,6 +48,21 @@ function isBareListing(entry: CalendarEntryDTO): boolean {
     !entry.dateConflict && !entry.dateCorroboration && !entry.seasonPremiere;
 }
 
+/** TMDB sometimes holds one new show twice, under two ids. Same name, language,
+ *  day and season: keep the fuller listing. */
+function dropTwinShows(entries: CalendarEntryDTO[]): CalendarEntryDTO[] {
+  const best = new Map<string, CalendarEntryDTO>();
+  const keyOf = (entry: CalendarEntryDTO) => entry.kind === "global_premiere" && listingKey(entry)
+    ? `${listingKey(entry)}@${entry.releaseDate}#${entry.seasonPremiere?.season ?? ""}` : null;
+  const fullness = (entry: CalendarEntryDTO) =>
+    (entry.prominence === "main" ? 8 : 0) + (entry.posterUrl ? 4 : 0) + (entry.networks?.length ? 2 : 0) + (entry.overview ? 1 : 0);
+  for (const entry of entries) {
+    const key = keyOf(entry);
+    if (key && (!best.has(key) || fullness(entry) > fullness(best.get(key)!))) best.set(key, entry);
+  }
+  return entries.filter((entry) => { const key = keyOf(entry); return !key || best.get(key) === entry; });
+}
+
 /**
  * Drops an unconfirmed film listing when the same month already shows that film
  * with a confirmed cinema date, or when it repeats a date the film has `moved`
@@ -56,7 +71,8 @@ function isBareListing(entry: CalendarEntryDTO): boolean {
  * A matching name is not proof of identity, so this only ever hides the bare
  * listing: the confirmed entry gains no date, link or poster from it.
  */
-export function hideRepeatedListings(entries: CalendarEntryDTO[], moved: MovedListing[] = []): CalendarEntryDTO[] {
+export function hideRepeatedListings(all: CalendarEntryDTO[], moved: MovedListing[] = []): CalendarEntryDTO[] {
+  const entries = dropTwinShows(all);
   const confirmed = new Map<string, CalendarEntryDTO[]>();
   for (const entry of entries) {
     const key = listingKey(entry);

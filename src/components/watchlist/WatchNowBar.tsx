@@ -108,10 +108,10 @@ export function WatchNowBar({
         {/* Films vs series first: it is the coarsest cut and the one people
             reach for most ("I want a film tonight, not three more episodes"). */}
         <Chip active={filters.mediaType === 'movie'} onClick={() => onChange({ ...filters, mediaType: filters.mediaType === 'movie' ? null : 'movie' })}>
-          Films
+          Movies
         </Chip>
         <Chip active={filters.mediaType === 'tv'} onClick={() => onChange({ ...filters, mediaType: filters.mediaType === 'tv' ? null : 'tv' })}>
-          Series
+          Shows
         </Chip>
 
         {runtimeBands.map((band) => (

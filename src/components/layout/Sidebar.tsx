@@ -1,9 +1,11 @@
-import { NavLink } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import * as SheetPrimitive from '@radix-ui/react-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SpotlightLogo } from '@/components/brand/SpotlightLogo';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { useAuth } from '@/hooks/useAuth';
+import { isStringArray, useStoredState } from '@/hooks/useStoredState';
 import { useSidebar } from './sidebar-context';
 import { cn } from '@/lib/utils';
 import {
@@ -16,10 +18,10 @@ import {
   Eye,
   FolderOpen,
   Sparkles,
-  Swords,
   LogIn,
   Info,
-  Trophy,
+  ChevronDown,
+  PanelLeftClose,
 } from 'lucide-react';
 
 interface NavItem {
@@ -28,6 +30,8 @@ interface NavItem {
   icon: React.ReactNode;
   /** Exact match only — otherwise "/" would light up on every route. */
   end?: boolean;
+  /** Another page this row stands for. */
+  also?: string;
   count?: number;
 }
 
@@ -44,8 +48,7 @@ function useNavGroups(): { heading: string; items: NavItem[] }[] {
         { to: '/calendar', label: 'Calendar', icon: <CalendarDays size={20} /> },
         { to: '/browse', label: 'Browse', icon: <Compass size={20} /> },
         { to: '/search', label: 'Search', icon: <Search size={20} /> },
-        { to: '/tonight', label: 'Tonight', icon: <Sparkles size={20} /> },
-        { to: '/duel', label: "Can't decide", icon: <Swords size={20} /> },
+        { to: '/tonight', label: 'Tonight', icon: <Sparkles size={20} />, also: '/duel' },
       ],
     },
     {
@@ -55,9 +58,6 @@ function useNavGroups(): { heading: string; items: NavItem[] }[] {
         { to: '/list/later', label: 'Watch Later', icon: <Clock size={20} />, count: wl.watchLater.length },
         { to: '/list/watched', label: 'Watched', icon: <Eye size={20} />, count: wl.watched.length },
         { to: '/list/lists', label: 'Lists', icon: <FolderOpen size={20} />, count: wl.customLists.length },
-        // No count: a year in review is one page, and a badge reading "0"
-        // beside it would be the first thing it said about your year.
-        { to: '/wrapped', label: 'Your year', icon: <Trophy size={20} /> },
       ],
     },
   ];
@@ -73,6 +73,8 @@ function useNavGroups(): { heading: string; items: NavItem[] }[] {
  *  popping in/out the instant `expanded` flips (which is what made a
  *  collapse/expand look like it snapped rather than animated). */
 function SidebarLink({ item, expanded, onNavigate }: { item: NavItem; expanded: boolean; onNavigate?: () => void }) {
+  const { pathname } = useLocation();
+  const onOther = item.also === pathname;
   const link = (
     <NavLink
       to={item.to}
@@ -81,14 +83,15 @@ function SidebarLink({ item, expanded, onNavigate }: { item: NavItem; expanded: 
       className={({ isActive }) =>
         cn(
           'group relative flex items-center h-rail-item w-full gap-3 pr-3 overflow-hidden rounded-lg text-sm font-medium transition-colors duration-200',
-          isActive
+          isActive || onOther
             ? 'bg-accent/12 text-accent'
             : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
         )
       }
     >
-      {({ isActive }) => (
-        <>
+      {({ isActive: exact }) => {
+        const isActive = exact || onOther;
+        return <>
           {/* Active marker sits in the 16px gutter left of the icon box, so it
               reads identically in both widths. */}
           <span
@@ -110,8 +113,8 @@ function SidebarLink({ item, expanded, onNavigate }: { item: NavItem; expanded: 
               {item.count}
             </span>
           )}
-        </>
-      )}
+        </>;
+      }}
     </NavLink>
   );
 
@@ -133,47 +136,72 @@ function SidebarBody({ expanded, onNavigate }: { expanded: boolean; onNavigate?:
   const groups = useNavGroups();
   const { isAuthenticated } = useAuth();
   const { toggle } = useSidebar();
+  const [closedGroups, setClosedGroups] = useStoredState<string[]>('spotlight:closed-nav-groups', [], isStringArray);
+  const toggleGroup = (heading: string) =>
+    setClosedGroups(closedGroups.includes(heading) ? closedGroups.filter((name) => name !== heading) : [...closedGroups, heading]);
 
   return (
     <div className="flex flex-col h-full">
       {/* --topbar-h matches the topbar's own row height exactly (the "All /
-          Movies / Shows" row), so the two line up across the seam. The whole
-          row is the sidebar's one show/hide control — desktop expands/
-          collapses the rail, mobile opens/closes the drawer — so there's a
-          single place to learn instead of a dedicated button. No hover
-          background: this is chrome people glance at, not a button that
-          needs to announce itself on every mouse-over. */}
-      <button
-        type="button"
-        onClick={toggle}
-        aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
-        className="flex h-topbar w-full items-center gap-3 overflow-hidden border-b border-border px-4"
-      >
-        <span className="grid place-items-center size-rail-item shrink-0">
-          <SpotlightLogo size={28} />
-        </span>
-        <span className="font-display text-lg font-semibold tracking-tight text-foreground truncate">
-          Spotlight
-        </span>
-      </button>
+          Movies / Shows" row), borders included, so the two lines meet across
+          the seam. The logo shows and hides the sidebar at either width; the
+          button beside it says so while there is room for one. */}
+      <div className="flex h-topbar shrink-0 items-center overflow-hidden border-b border-border px-4">
+        <button
+          type="button"
+          onClick={toggle}
+          aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
+          className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-lg"
+        >
+          <span className="grid place-items-center size-rail-item shrink-0">
+            <SpotlightLogo size={28} />
+          </span>
+          <span className="font-display text-lg font-semibold tracking-tight text-foreground truncate">
+            Spotlight
+          </span>
+        </button>
+        {expanded && (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label="Hide sidebar"
+            title="Hide sidebar"
+            className="grid size-control shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
+          >
+            <PanelLeftClose size={20} />
+          </button>
+        )}
+      </div>
 
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden hide-scrollbar py-4">
-        {groups.map((group, i) => (
-          <div key={group.heading} className={cn(expanded ? 'px-4' : 'px-4', i > 0 && 'mt-6')}>
+      <nav aria-label="Pages" className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain hide-scrollbar py-4">
+        {groups.map((group, i) => {
+          // The narrow rail has no headings to open a group with, so it shows them all.
+          const open = !expanded || !closedGroups.includes(group.heading);
+          return (
+          <div key={group.heading} className={cn('px-4', i > 0 && 'mt-4')}>
             {expanded ? (
-              <p className="px-1 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
+              <button
+                type="button"
+                onClick={() => toggleGroup(group.heading)}
+                aria-expanded={open}
+                className="mb-1 flex h-8 w-full items-center justify-between rounded-lg px-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground hover:text-foreground"
+              >
                 {group.heading}
-              </p>
+                <ChevronDown size={16} aria-hidden className={cn('transition-transform duration-200', !open && '-rotate-90')} />
+              </button>
             ) : (
               i > 0 && <div aria-hidden className="mb-4 h-px bg-border" />
             )}
-            <div className="flex flex-col gap-1">
-              {group.items.map((item) => (
-                <SidebarLink key={item.to} item={item} expanded={expanded} onNavigate={onNavigate} />
-              ))}
-            </div>
+            {open && (
+              <div className="flex flex-col gap-1">
+                {group.items.map((item) => (
+                  <SidebarLink key={item.to} item={item} expanded={expanded} onNavigate={onNavigate} />
+                ))}
+              </div>
+            )}
           </div>
-        ))}
+          );
+        })}
       </nav>
 
       {!isAuthenticated && <div className="shrink-0 px-4 py-4">
@@ -198,6 +226,22 @@ function SidebarBody({ expanded, onNavigate }: { expanded: boolean; onNavigate?:
 
 export function Sidebar() {
   const { expanded, isMobile, mobileOpen, setMobileOpen } = useSidebar();
+  const asideRef = useRef<HTMLElement>(null);
+
+  // Scrolling over the sidebar must never move the page. The list contains its
+  // own overscroll, but only while it is long enough to scroll at all, and the
+  // header and footer never are.
+  useEffect(() => {
+    const aside = asideRef.current;
+    if (!aside) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return; // pinch zoom
+      const list = (event.target as Element).closest('nav');
+      if (!list || list.scrollHeight <= list.clientHeight) event.preventDefault();
+    };
+    aside.addEventListener('wheel', onWheel, { passive: false });
+    return () => aside.removeEventListener('wheel', onWheel);
+  }, [isMobile]);
 
   if (isMobile) {
     return (
@@ -218,6 +262,7 @@ export function Sidebar() {
 
   return (
     <aside
+      ref={asideRef}
       className="fixed inset-y-0 left-0 z-40 hidden md:block border-r border-border bg-card/40 overflow-hidden"
       style={{
         width: expanded ? 'var(--sidebar-w)' : 'var(--sidebar-w-mini)',

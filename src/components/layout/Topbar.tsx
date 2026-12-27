@@ -177,8 +177,9 @@ export function Topbar() {
   const scopeApplies = useScopeApplies();
 
   return (
-    <header className="glass border-b border-border">
-      <div className="flex h-topbar items-center gap-3 px-4 sm:px-gutter">
+    <header className="glass">
+      {/* The border counts towards the height, as it does in the sidebar's header. */}
+      <div className="flex h-topbar items-center gap-3 border-b border-border px-4 sm:px-gutter">
         {/* The wordmark lives in the sidebar on desktop; on mobile the drawer is
             hidden, so the topbar carries it instead — and carries the sidebar's
             one show/hide control too, so there's a single place to learn
@@ -223,7 +224,7 @@ export function Topbar() {
       {/* Mobile keeps the scope control on its own row rather than squeezing it
           next to the wordmark. */}
       {scopeApplies && (
-        <div className="border-t border-border px-4 py-2 sm:hidden">
+        <div className="border-b border-border px-4 py-2 sm:hidden">
           <Segmented options={SCOPE_OPTIONS} value={scope} onChange={setScope} aria-label="Media type" fill />
         </div>
       )}

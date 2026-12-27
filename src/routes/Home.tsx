@@ -1,9 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { fetchCalendarMonth, fetchDigest } from '@/lib/api';
 import { fromDigestDTO } from '@/types/digest';
-import { SECTION_ORDER, allProviders, matchesFilters } from '@/lib/digest';
+import { SECTION_ORDER, allProviders, isListed, matchesFilters } from '@/lib/digest';
 import { FiltersBar, type SectionFilter } from '@/components/release/FiltersBar';
 import { PosterGridSkeleton } from '@/components/release/PosterGridSkeleton';
 import { LoadError } from '@/components/system/LoadError';
@@ -14,7 +14,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { useMediaScope } from '@/hooks/useMediaScope';
 import { useRatings } from '@/hooks/useRatings';
 import { monthsBetween, showsInWindow } from '@/lib/upcomingShows';
-import { formatDayMonthYear } from '@/lib/utils';
+import { formatDayMonth, formatDayMonthYear } from '@/lib/utils';
 import { PlayCircle, CalendarClock } from 'lucide-react';
 
 type WindowKey = 'out_now' | 'coming_up';
@@ -27,6 +27,7 @@ const WINDOW_OPTIONS: { id: WindowKey; label: string; icon: React.ReactNode }[] 
 export default function Home() {
   const [params, setParams] = useSearchParams();
   const [mediaType] = useMediaScope();
+  const [showUnlisted, setShowUnlisted] = useState(false);
 
   const windowKey: WindowKey = params.get('window') === 'coming_up' ? 'coming_up' : 'out_now';
   const section: SectionFilter = SECTION_ORDER.find((s) => s === params.get('section')) ?? 'all';
@@ -70,10 +71,10 @@ export default function Home() {
     if (!win) return null;
     const bySection = new Map<string, ReturnType<typeof fromDigestDTO>[]>();
     for (const [key, dtos] of Object.entries(win.sections)) {
-      bySection.set(key, dtos.map(fromDigestDTO));
+      bySection.set(key, dtos.map(fromDigestDTO).filter((item) => showUnlisted || isListed(item)));
     }
     return bySection;
-  }, [win]);
+  }, [win, showUnlisted]);
 
   // One batch ratings request for the whole window, not one per provider
   // group — see useRatings' own comment. Every section/provider grid below
@@ -132,6 +133,12 @@ export default function Home() {
     [sectionItems, visibleSections, filters],
   );
 
+  const unlisted = useMemo(
+    () => (win ? visibleSections.flatMap((s) => win.sections[s] ?? []).map(fromDigestDTO)
+      .filter((item) => !isListed(item) && matchesFilters(item, filters)).length : 0),
+    [win, visibleSections, filters],
+  );
+
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4 rounded-2xl bg-gradient-to-br from-accent/10 to-transparent p-4 sm:p-7">
@@ -177,7 +184,7 @@ export default function Home() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
             <span className="tabular-nums">
               {formatDayMonthYear(win.start) && formatDayMonthYear(win.end)
-                ? `${formatDayMonthYear(win.start)} → ${formatDayMonthYear(win.end)}`
+                ? `${formatDayMonth(win.start)} to ${formatDayMonthYear(win.end)}`
                 : 'Release window dates unavailable'}
             </span>
           </div>
@@ -196,6 +203,16 @@ export default function Home() {
             ))}
             {!anyResults && newShows.length === 0 && (
               <p className="py-16 text-center text-sm text-muted-foreground">Nothing found for this window yet.</p>
+            )}
+            {unlisted > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowUnlisted((open) => !open)}
+                aria-expanded={showUnlisted}
+                className="h-control rounded-lg bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-card-hover"
+              >
+                {showUnlisted ? 'Hide' : 'Show'} {unlisted} with no platform announced
+              </button>
             )}
           </div>
         </>

@@ -33,6 +33,15 @@ def test_a_small_language_still_gets_its_leading_films():
     assert not film_is_notable(film(month_rank=60, language='fr', language_rank=1))
 
 
+def test_an_indian_title_almost_nobody_has_looked_up_does_not_lead():
+    assert film_is_notable(film(month_rank=60, language='mr', popularity=2))
+    assert not film_is_notable(film(month_rank=60, language='mr', popularity=1.9))
+    assert new_show_is_notable(show(month_rank=40, language='ta', popularity=3), NETWORKS)
+    assert not new_show_is_notable(show(month_rank=40, language='ta', popularity=2.9), NETWORKS)
+    assert season_is_notable(show(language='hi', popularity=3), NETWORKS)
+    assert not season_is_notable(show(language='hi', popularity=1), NETWORKS)
+
+
 def test_a_new_show_needs_somewhere_to_be_watched():
     assert new_show_is_notable(show(), NETWORKS)
     assert not new_show_is_notable(show(networks=['Local Channel']), NETWORKS)

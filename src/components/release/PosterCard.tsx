@@ -8,6 +8,8 @@ import { ImageOff, Star, Plus, Clock, ThumbsDown } from 'lucide-react';
 import { ReleaseEvidence } from './ReleaseEvidence';
 import { tmdbPosterFluid } from '@/lib/tmdbImage';
 import { FallbackImage } from '@/components/ui/fallback-image';
+import { mediaLabel } from '@/lib/format';
+import { MetaLine } from '@/components/ui/meta-line';
 
 interface PosterCardProps {
   item: ReleaseItem;
@@ -23,6 +25,8 @@ interface PosterCardProps {
    * doesn't already carry them (release-calendar items do; search/browse/
    * watchlist items don't). Falls back to `item.providers` when omitted. */
   providers?: string[];
+  /** Replaces the type and year line, for a card whose date matters more. */
+  meta?: string;
   /** One-line, user-facing explanation shown under the title — used by
    * Can Watch cards ("a running thread of jokes calls back to..."). */
   reason?: string | null;
@@ -46,6 +50,7 @@ export function PosterCard({
   rating,
   seasons,
   providers,
+  meta,
   reason,
   onSuppress,
   onToggleWatched,
@@ -63,12 +68,10 @@ export function PosterCard({
   // it. Wrapping the whole card in the <a> put buttons inside a link, which is
   // invalid and made screen readers announce every label as one link name.
   return (
-    // flex-col + h-full so a card with no provider/reason line doesn't leave
-    // its action row sitting higher than a neighbour's in the same grid row —
-    // both PosterRow and ReleaseGrid stretch every card to the row's tallest,
-    // and mt-auto below pins the actions to that shared bottom edge instead
-    // of wherever the optional text above happens to end.
-    <div className={`group @container relative flex flex-col h-full rounded-xl ${className}`}>
+    // Rows and grids stretch every card to the tallest beside it, and mt-auto
+    // pins the buttons to that shared bottom edge. No h-full: a percentage
+    // height switches the stretching off in a scrolling row.
+    <div className={`group @container relative flex flex-col rounded-xl ${className}`}>
       <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-secondary">
         <FallbackImage
             image={posterImg}
@@ -133,16 +136,14 @@ export function PosterCard({
           ) : item.title}
         </h4>
       </div>
-      <div className="flex items-center gap-1.5 mt-0.5 leading-none">
-        {year && <span className="text-[11px] text-muted-foreground">{year}</span>}
-        <span className="text-[10px] uppercase font-semibold text-muted-foreground">
-          {item.mediaType === 'tv' ? 'TV' : 'Film'}
-        </span>
-        {item.mediaType === 'tv' && seasons != null && (
-          <span className="text-[11px] text-muted-foreground truncate">
-            {seasons} {seasons === 1 ? 'Season' : 'Seasons'}
-          </span>
-        )}
+      {/* Both lines keep their place when empty, so the text on neighbouring
+          cards sits level and nothing moves when platforms load. */}
+      <div className="mt-1 flex h-4 items-center gap-1.5">
+        <MetaLine className="min-w-0 truncate" parts={meta ? [meta] : [
+          mediaLabel(item.mediaType),
+          year,
+          item.mediaType === 'tv' && seasons != null && `${seasons} ${seasons === 1 ? 'season' : 'seasons'}`,
+        ]} />
         {/* The 44px target overflows a box the size of its icon, so it takes no
             height and no more width than it shows. */}
         {item.evidence && (
@@ -151,10 +152,7 @@ export function PosterCard({
           </span>
         )}
       </div>
-      {/* Its own line, always — folded into the row above it used to wrap in
-          only when the combined text happened to overflow, so one card in a
-          row would grow a second line while its neighbours didn't. */}
-      {provider && <p className="mt-1 text-[11px] text-accent font-medium truncate">{provider}</p>}
+      <p className="h-4 truncate text-[11px] font-medium leading-4 text-accent">{provider}</p>
 
       {reason && <p className="mt-1 text-[11px] text-muted-foreground leading-snug line-clamp-2">{reason}</p>}
 

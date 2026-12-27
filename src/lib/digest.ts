@@ -5,9 +5,9 @@ import type { SectionKey } from "../../shared/types/release";
 export const SECTION_ORDER: SectionKey[] = ["hindi", "english", "popular"];
 
 export const SECTION_LABELS: Record<SectionKey, string> = {
-  hindi: "Hindi OTT",
-  english: "English OTT",
-  popular: "Popular (Other Languages)",
+  hindi: "Hindi",
+  english: "English",
+  popular: "Popular in other languages",
 };
 
 export interface DigestFilters {
@@ -19,6 +19,12 @@ export function matchesFilters(item: ReleaseItem, filters: DigestFilters): boole
   if (filters.mediaType !== "all" && item.mediaType !== filters.mediaType) return false;
   if (filters.platform.length > 0 && !filters.platform.some((p) => (item.providers || []).includes(p))) return false;
   return true;
+}
+
+/** TMDB lists an India digital date for many small films with nothing to say where
+ *  they stream, and nobody has rated them. Those wait behind a button. */
+export function isListed(item: ReleaseItem): boolean {
+  return (item.providers?.length ?? 0) > 0 || (item.rating ?? 0) > 0;
 }
 
 /** Groups by the first two providers joined ("Netflix, Prime Video"), or
