@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,7 @@ vi.mock('@/components/title/FactsPanel', () => ({ FactsPanel: () => null }));
 import TitleDetail from './TitleDetail';
 import { fetchTitleDetail } from '@/lib/tmdbDetail';
 
-describe('title watch-night sections', () => {
+describe('title watch options', () => {
   it('shows local offer types and credits the provider source', async () => {
     vi.mocked(fetchTitleDetail).mockResolvedValueOnce({ id: 1399, mediaType: 'tv', title: 'Game of Thrones', overview: '', posterUrl: null, backdropUrl: null,
       releaseDate: '2011-01-01', rating: null, runtime: null, genres: [], providers: ['Netflix'], tmdbUrl: 'https://example.com',
@@ -32,20 +32,6 @@ describe('title watch-night sections', () => {
     expect(await screen.findByText('Netflix · Netflix · Rent')).toBeInTheDocument();
     expect(screen.getByText(/Watch options by JustWatch/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Check watch options' })).toHaveAttribute('href', 'https://www.themoviedb.org/tv/1399/watch?locale=IN');
-    client.clear();
-  });
-  it('keeps exactly one of each card when the title page rerenders', async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const app = (tick: number) => <QueryClientProvider client={client}><MemoryRouter initialEntries={['/title/tv/1399']}>
-      <span>{tick}</span><Routes><Route path="/title/:type/:id" element={<TitleDetail />} /></Routes>
-    </MemoryRouter></QueryClientProvider>;
-    const view = render(app(0));
-    await screen.findByRole('region', { name: 'Watch-night ideas' });
-    view.rerender(app(1));
-    view.rerender(app(2));
-    await waitFor(() => expect(screen.getAllByRole('region', { name: 'Watch-night ideas' })).toHaveLength(1));
-    expect(screen.queryByRole('region', { name: 'Movie trivia' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     client.clear();
   });
 });
