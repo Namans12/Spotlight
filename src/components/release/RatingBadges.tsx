@@ -43,7 +43,8 @@ export function RatingBadges({ rating, size = 'sm', showMetacritic = true, class
 
   const imdb = rating!.imdbRating;
   const rt = rating!.rtScore;
-  const mc = rating!.metacritic;
+  const mc = showMetacritic ? rating!.metacritic : null;
+  if (imdb == null && rt == null && mc == null) return null;
 
   return (
     <div className={`inline-flex items-center ${scale.row} ${scale.text} leading-none ${className}`}>
@@ -67,7 +68,7 @@ export function RatingBadges({ rating, size = 'sm', showMetacritic = true, class
         </span>
       )}
 
-      {showMetacritic && mc != null && (
+      {mc != null && (
         <span className={`inline-flex items-center ${scale.gap} font-semibold text-foreground`} title="Metacritic">
           <MetacriticMark score={mc} size={scale.icon} />
         </span>

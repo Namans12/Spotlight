@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "http";
+import { isWithheld } from "../lib/calendarGuard.js";
 import { getDb } from "../lib/db.js";
 import type { DigestResponse, DigestWindow, ReleaseEvidenceDTO, ReleaseItemDTO, SectionKey, WindowKind } from "../shared/types/release.js";
 
@@ -66,7 +67,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         windows[windowKind].sections[section] = rows
           .filter((row) => row.section === section && row.release_date !== null &&
             row.release_date >= row.window_start && row.release_date <= row.window_end &&
-            row.evidence?.region === region && row.evidence?.date_source === "tmdb_regional_digital")
+            row.evidence?.region === region && row.evidence?.date_source === "tmdb_regional_digital" &&
+            !isWithheld(row.title, row.media_type, Number(row.tmdb_id), row.providers.length > 0))
           .map(
             (row): ReleaseItemDTO => ({
               tmdb_id: Number(row.tmdb_id),

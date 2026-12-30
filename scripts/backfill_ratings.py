@@ -49,12 +49,25 @@ REQUEST_TIMEOUT_SECONDS = 30
 CANDIDATE_SQL = """
 WITH candidates AS (
     SELECT tmdb_id, media_type, title,
-           to_char(release_date, 'YYYY') AS year
+           to_char(release_date, 'YYYY') AS year, 0 AS priority
       FROM release_items
     UNION ALL
     SELECT tmdb_id, media_type, title,
-           NULLIF(substring(release_date FROM 1 FOR 4), '') AS year
+           NULLIF(substring(release_date FROM 1 FOR 4), '') AS year, 0
       FROM watchlist_items
+    UNION ALL
+    -- Just out, so scores exist by now. A show's date here can be a later
+    -- season's, which is not the year OMDb knows it by.
+    SELECT tmdb_id, media_type, title,
+           CASE media_type WHEN 'movie' THEN to_char(release_date, 'YYYY') END, 1
+      FROM calendar_entries
+     WHERE tmdb_id IS NOT NULL AND media_type IS NOT NULL
+       AND release_date BETWEEN current_date - 60 AND current_date
+    UNION ALL
+    -- Titles someone opened. One opened before its release was stored without a
+    -- score, and nothing else would ever look again.
+    SELECT tmdb_id, media_type, NULL, NULL, 2
+      FROM title_ratings
 )
 SELECT c.tmdb_id,
        c.media_type,
@@ -68,9 +81,12 @@ SELECT c.tmdb_id,
  WHERE r.tmdb_id IS NULL
     OR r.fetched_at < now() - make_interval(days => %s)
  GROUP BY c.tmdb_id, c.media_type
- ORDER BY is_refresh, max(c.year) DESC NULLS LAST, c.tmdb_id
+ ORDER BY is_refresh, min(c.priority), max(c.year) DESC NULLS LAST, min(r.fetched_at), c.tmdb_id
  LIMIT %s
 """
+
+# Nothing to look it up by. Waits its turn again instead of holding a place in every run.
+POSTPONE_SQL = "UPDATE title_ratings SET fetched_at = now() WHERE tmdb_id = %s AND media_type = %s"
 
 UPSERT_SQL = """
 INSERT INTO title_ratings
@@ -228,6 +244,7 @@ def fetch_omdb(
     imdb_id: str | None,
     title: str | None,
     year: str | None,
+    media_type: str | None = None,
 ) -> dict[str, Any] | None:
     """One OMDb request. Returns None when the answer is unknown (network or
     parse failure) — the caller must not cache that, or a transient blip would
@@ -239,6 +256,8 @@ def fetch_omdb(
         params["t"] = title
         if year:
             params["y"] = year
+        if media_type:
+            params["type"] = "series" if media_type == "tv" else "movie"
     else:
         return None
 
@@ -343,6 +362,8 @@ def main() -> int:
 
                 if not imdb_id and not title:
                     unresolved += 1
+                    if not args.dry_run:
+                        cur.execute(POSTPONE_SQL, (tmdb_id, media_type))
                     continue
 
                 if args.dry_run:
@@ -351,7 +372,7 @@ def main() -> int:
                     calls += 1
                     continue
 
-                parsed = fetch_omdb(session, omdb_key, imdb_id, title, year)
+                parsed = fetch_omdb(session, omdb_key, imdb_id, title, year, media_type)
                 calls += 1
                 if parsed is None:
                     failed += 1

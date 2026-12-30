@@ -159,3 +159,11 @@ def test_purchase_with_no_usable_store_name_falls_back_to_generic_label():
     """Blank provider names still mean "you can buy this" — better than TBA."""
     details = {"watch/providers": {"results": {"IN": {"rent": [{"provider_name": ""}]}}}}
     assert rb.resolve_providers(details, "IN") == (rb.GENERIC_BUY_RENT,)
+
+
+def test_a_service_is_named_once_when_its_channel_add_on_is_listed_too():
+    # shared/platforms.test.ts holds the TypeScript twin to the same answers.
+    from platform_names import normalize_platforms
+    assert normalize_platforms(['SonyLIV', 'Sonyliv Amazon Channel']) == ('SonyLIV',)
+    assert normalize_platforms(['Sonyliv Amazon Channel', 'Sony Liv']) == ('SonyLIV',)
+    assert normalize_platforms(['Netflix', 'Sonyliv Amazon Channel']) == ('Netflix', 'Sonyliv Amazon Channel')

@@ -194,17 +194,22 @@ export async function reorderBucket(
   if (orderedIds.length === 0) return;
   const sortOrders = orderedIds.map((_, i) => i);
 
-  await sql`
-    UPDATE watchlist_items AS w
-    SET sort_order = data.sort_order
-    FROM (
-      SELECT * FROM unnest(${orderedIds}::bigint[], ${sortOrders}::int[]) AS t(id, sort_order)
-    ) AS data
-    WHERE w.id = data.id
-      AND w.user_id = ${userId}
-      AND w.bucket = ${bucket}
-      AND w.list_id IS NOT DISTINCT FROM ${listId}
-  `;
+  await sql.begin(async (tx) => {
+    // Two drags close together, or a drag and a move, would otherwise lock the
+    // same rows in different orders and one would fail.
+    await lockPlacements(tx, userId);
+    await tx`
+      UPDATE watchlist_items AS w
+      SET sort_order = data.sort_order
+      FROM (
+        SELECT * FROM unnest(${orderedIds}::bigint[], ${sortOrders}::int[]) AS t(id, sort_order)
+      ) AS data
+      WHERE w.id = data.id
+        AND w.user_id = ${userId}
+        AND w.bucket = ${bucket}
+        AND w.list_id IS NOT DISTINCT FROM ${listId}
+    `;
+  });
 }
 
 export async function createCustomList(sql: postgres.Sql, userId: number, name: string): Promise<CustomListDTO> {

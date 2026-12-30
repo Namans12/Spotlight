@@ -39,13 +39,19 @@ DEFAULT_MAX_CALLS = 400
 REQUEST_GAP_SECONDS = 0.1
 REQUEST_TIMEOUT_SECONDS = 30
 
-# Every TV title ever seen in the working set, same two source tables the
-# other backfills (ratings, relations) scan.
+# Saved shows and the digest first, then the calendar's, then any show someone
+# opened: its row would otherwise never be refreshed again.
 CANDIDATE_SQL = """
 WITH candidates AS (
-    SELECT tmdb_id, title FROM release_items WHERE media_type = 'tv'
+    SELECT tmdb_id, title, 0 AS priority FROM release_items WHERE media_type = 'tv'
     UNION ALL
-    SELECT tmdb_id, title FROM watchlist_items WHERE media_type = 'tv'
+    SELECT tmdb_id, title, 0 FROM watchlist_items WHERE media_type = 'tv'
+    UNION ALL
+    SELECT tmdb_id, title, 1 FROM calendar_entries
+     WHERE media_type = 'tv' AND tmdb_id IS NOT NULL
+       AND release_date BETWEEN current_date - 60 AND current_date + 180
+    UNION ALL
+    SELECT tmdb_id, NULL, 2 FROM title_seasons WHERE media_type = 'tv'
 )
 SELECT c.tmdb_id,
        min(c.title)                   AS title,
@@ -55,7 +61,7 @@ SELECT c.tmdb_id,
  WHERE s.tmdb_id IS NULL
     OR s.fetched_at < now() - make_interval(days => %s)
  GROUP BY c.tmdb_id
- ORDER BY is_refresh, c.tmdb_id
+ ORDER BY is_refresh, min(c.priority), min(s.fetched_at), c.tmdb_id
  LIMIT %s
 """
 

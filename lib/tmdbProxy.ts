@@ -131,6 +131,15 @@ export interface TmdbMovieResult {
   voteCount?: number;
 }
 
+/** Fewer votes than this and the score is a few friends' opinion: 10.0 from one
+ *  person. Shown as no score. Twin of MIN_VOTES in lib_py/ratings.py. */
+const MIN_VOTES = 10;
+
+/** A score enough people stand behind, or 0. */
+function settledScore(score: unknown, votes: unknown): number {
+  return typeof score === "number" && !(typeof votes === "number" && votes < MIN_VOTES) ? score : 0;
+}
+
 function mapResult(r: TmdbResultRow, mediaType?: string): TmdbMovieResult {
   return {
     id: r.id,
@@ -140,7 +149,7 @@ function mapResult(r: TmdbResultRow, mediaType?: string): TmdbMovieResult {
     backdropPath: r.backdrop_path ?? null,
     overview: r.overview || "",
     releaseDate: r.release_date || r.first_air_date || "",
-    voteAverage: r.vote_average || 0,
+    voteAverage: settledScore(r.vote_average, r.vote_count),
     originalLanguage: r.original_language || "",
     genreIds: Array.isArray(r.genre_ids) ? r.genre_ids.filter((g: unknown) => typeof g === "number") : undefined,
     voteCount: typeof r.vote_count === "number" ? r.vote_count : undefined,
@@ -472,7 +481,7 @@ export async function tmdbPerson(id: number): Promise<PersonResult> {
       backdropPath: c.backdrop_path ?? null,
       overview: c.overview || "",
       releaseDate: c.release_date || c.first_air_date || "",
-      voteAverage: typeof c.vote_average === "number" ? c.vote_average : 0,
+      voteAverage: settledScore(c.vote_average, c.vote_count),
       originalLanguage: c.original_language || "",
       role: nonEmptyString(c.character) ?? nonEmptyString(c.job),
       popularity: typeof c.popularity === "number" ? c.popularity : 0,
@@ -791,7 +800,7 @@ export async function tmdbDetail(mediaType: "movie" | "tv", id: number, region =
     backdropPath: r.backdrop_path ?? null,
     backdropUrl: r.backdrop_path ? `${BACKDROP_BASE}${r.backdrop_path}` : null,
     releaseDate: r.release_date || r.first_air_date || "",
-    rating: r.vote_average || null,
+    rating: settledScore(r.vote_average, r.vote_count) || null,
     runtime: mediaType === "movie" ? r.runtime ?? null : r.episode_run_time?.[0] ?? null,
     genres: (r.genres ?? []).map((g: { name: string }) => g.name),
     genreIds: (r.genres ?? []).map((g: { id: unknown }) => g.id).filter((id: unknown) => typeof id === "number"),
@@ -896,7 +905,7 @@ export function regionalWatchLink(details: TmdbProviderDetails | null | undefine
  * client's `useProviders` already treats a missing key as "still unknown" the
  * same way it treats one that hasn't resolved yet, so nothing downstream reads
  * this any differently than before. What changes is the cache: see
- * `hadFailures`.
+ * `hadFailures`, which a title TMDB has deleted (404) does not set.
  *
  * Each leg gets exactly one attempt (`fetchWithRetry(url, 1)`), not the
  * default three. `Promise.allSettled` below waits for the *slowest* leg to
@@ -918,6 +927,8 @@ export async function tmdbWatchProvidersBatch(
       const path = mediaType === "movie" ? "movie" : "tv";
       const url = `${TMDB_BASE_URL}/${path}/${id}?api_key=${key}&append_to_response=watch/providers`;
       const res = await fetchWithRetry(url, 1);
+      // TMDB deleted the title. Asking again will not bring it back.
+      if (res.status === 404) return null;
       if (!res.ok) throw new Error(`TMDB detail failed: ${res.status}`);
       const detail = await res.json();
       // episode_run_time is an array and can be empty or carry several
@@ -941,6 +952,7 @@ export async function tmdbWatchProvidersBatch(
   trimmed.forEach((k, i) => {
     const result = results[i];
     if (result.status === "fulfilled") {
+      if (!result.value) return;
       providers[providerCacheKey(k)] = result.value.providers;
       availability[providerCacheKey(k)] = result.value.availability;
       if (result.value.watchLink) watchLinks[providerCacheKey(k)] = result.value.watchLink;

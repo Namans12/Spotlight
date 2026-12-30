@@ -979,6 +979,19 @@ describe('what leads the month', () => {
     expect(await month([film({ title: 'Example Refund Support Number' })])).toEqual([]);
   });
 
+  it('hides a date TMDB no longer gives, and spam among the streaming releases', async () => {
+    expect(await month([film({}, null, { date_withdrawn_since: '2026-11-08T00:00:00Z' })])).toEqual([]);
+    const streaming = [release(), release({ tmdb_id: 2, title: 'Example Refund Support Number' }), release({ tmdb_id: 1721244 })];
+    const entries = await getCalendarMonth(db(streaming, []) as unknown as postgres.Sql, '2026-11', 'IN');
+    expect(entries.map((e) => e.tmdbId)).toEqual([1]);
+  });
+
+  it('keeps the streaming date of a film whose cinema date is confirmed', async () => {
+    const confirmed = { tmdbId: 1, releaseDate: '2026-10-02', observedAt: '2026-11-09T00:00:00Z', createdAt: '2026-08-01T00:00:00Z' };
+    const entries = await month([editorial({ origin: 'csv_seed', evidence: null, event_region: null, confirmed })]);
+    expect(entries).toMatchObject([{ kind: 'streaming', platforms: ['Netflix'], releaseDate: '2026-11-10' }]);
+  });
+
   it('shows a new season as one, without claiming where it streams', async () => {
     const [entry] = await month([season(1, 4, '2026-11-20')]);
     expect(entry).toMatchObject({ kind: 'global_premiere', evidenceStatus: 'global', region: null, platforms: [], prominence: 'main',

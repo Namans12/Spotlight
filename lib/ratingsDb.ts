@@ -68,12 +68,12 @@ function toCached(row: postgres.Row): CachedRating {
 }
 
 /** Cached row -> wire shape, or null when there is nothing worth rendering.
- *  The product rule is that a title with neither an IMDb score nor an RT score
- *  shows no ratings UI at all, so "we looked and found nothing" and "we have
+ *  The product rule is that a title with no critic score at all shows no
+ *  ratings UI, so "we looked and found nothing" and "we have
  *  never looked" deliberately collapse to the same answer for the client. */
 export function toRatingDTO(row: CachedRating): TitleRatingDTO | null {
   if (row.notFound) return null;
-  if (row.imdbRating === null && row.rtScore === null) return null;
+  if (row.imdbRating === null && row.rtScore === null && row.metacritic === null) return null;
   return {
     tmdbId: row.tmdbId,
     mediaType: row.mediaType,

@@ -13,6 +13,9 @@ vi.mock('./db.js', () => ({ getDb: () => ({}) }));
 vi.mock('./usersDb.js', async (original) => ({ ...(await original<typeof import('./usersDb')>()), ...users }));
 vi.mock('./watchlistDb.js', async (original) => ({ ...(await original<typeof import('./watchlistDb')>()), ...db }));
 
+const google = vi.hoisted(() => ({ verifyIdToken: vi.fn() }));
+vi.mock('google-auth-library', () => ({ OAuth2Client: class { verifyIdToken = google.verifyIdToken; } }));
+
 import handler from '../api/auth';
 import watchlist from '../api/watchlist/[...path]';
 import { createSessionCookie, __resetGuestLookupForTests } from './auth';
@@ -111,5 +114,26 @@ describe('request handling', () => {
 
   it('never lets a session response be stored', async () => {
     expect((await auth()).headers['cache-control']).toBe('private, no-store');
+  });
+});
+
+describe('Google sign-in failures', () => {
+  const signIn = () => auth({ method: 'POST', headers: { 'content-type': 'application/json' }, body: { idToken: 'header.payload.signature' } });
+
+  it.each([
+    ['a bad token', 'Invalid token signature: header.payload.signature', 401],
+    ['Google being unreachable', 'Failed to retrieve verification certificates: network error', 503],
+  ])('answers %s for what it is, and never logs the token', async (_label, message, status) => {
+    vi.stubEnv('GOOGLE_CLIENT_ID', 'client');
+    google.verifyIdToken.mockRejectedValueOnce(new Error(message));
+    expect((await signIn()).status).toBe(status);
+    const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
+    expect(logged).toContain(message.split(':')[0]);
+    expect(logged).not.toContain('header.payload');
+  });
+
+  it('is a server error when sign-in was never set up', async () => {
+    vi.stubEnv('GOOGLE_CLIENT_ID', '');
+    expect((await signIn()).status).toBe(500);
   });
 });

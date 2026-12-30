@@ -29,6 +29,13 @@ export interface OmdbLookup {
   imdbId?: string | null;
   title?: string | null;
   year?: string | null;
+  mediaType?: "movie" | "tv";
+}
+
+/** Case, accents and punctuation set aside. Twin of _match_key in
+ *  scripts/backfill_ratings.py. */
+function matchKey(raw: string): string {
+  return raw.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^0-9a-z]+/g, " ").trim();
 }
 
 export function omdbConfigured(): boolean {
@@ -143,12 +150,20 @@ export async function fetchOmdbRatings(lookup: OmdbLookup, deadline?: number): P
   } else if (lookup.title) {
     params.set("t", lookup.title);
     if (lookup.year) params.set("y", lookup.year);
+    if (lookup.mediaType) params.set("type", lookup.mediaType === "tv" ? "series" : "movie");
   } else {
     return null;
   }
 
   const payload = await getJson(`${OMDB_BASE_URL}?${params.toString()}`, deadline);
   if (!payload) return null;
+
+  // A title lookup answers with its nearest guess ("Cancel" finds "Cancel the
+  // Wedding"). Another title's score is worse than none.
+  if (!lookup.imdbId && lookup.title && payload.Response !== "False") {
+    const wanted = matchKey(lookup.title);
+    if (!wanted || wanted !== matchKey(nonEmpty(payload.Title) ?? "")) return parseOmdbPayload(null);
+  }
 
   const ratings = parseOmdbPayload(payload);
   // A title-based hit still tells us the IMDb id; keep whichever we know so the
@@ -183,5 +198,5 @@ export async function resolveOmdbLookup(
   const title = nonEmpty(payload.title) ?? nonEmpty(payload.name);
   const releaseDate = nonEmpty(payload.release_date) ?? nonEmpty(payload.first_air_date);
 
-  return { imdbId, title, year: releaseDate ? releaseDate.slice(0, 4) : null };
+  return { imdbId, title, year: releaseDate ? releaseDate.slice(0, 4) : null, mediaType };
 }

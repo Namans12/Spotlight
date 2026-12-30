@@ -40,6 +40,7 @@ import os
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -67,6 +68,8 @@ MAX_PAGES_PER_REGIONAL_LANGUAGE = 1
 # room to spare, without paying for the ~19 pages an unscoped month needs.
 MAX_PAGES_TV = 5
 DEFAULT_TV_COUNTRIES = "IN,US,GB"
+# Behind every title that has a rank.
+UNRANKED = 10_000
 
 UPSERT_SQL = """
 INSERT INTO calendar_entries
@@ -116,6 +119,106 @@ def superseded_rows(cur, regional_dates: dict[int, set[str]], region: str, today
     """
     cur.execute(SUPERSEDED_SQL, (list(regional_dates), today, region))
     return [row for row in cur.fetchall() if row[3] not in regional_dates[row[2]]]
+
+
+STORED_UPCOMING_SQL = """
+SELECT id, tmdb_id, media_type, title, language, details, poster_url, release_date::text,
+       evidence->'signals', evidence->>'date_source', (evidence->>'season_number')::int
+FROM calendar_entries
+WHERE origin = 'tmdb_upcoming' AND media_type = %(media_type)s AND tmdb_id IS NOT NULL
+  AND release_date >= %(today)s AND evidence->>'date_source' = ANY(%(date_sources)s)
+  AND evidence->>'region' IS NOT DISTINCT FROM %(region)s
+  AND NOT evidence ? 'tmdb_missing_since' AND NOT evidence ? 'date_withdrawn_since'
+ORDER BY evidence->>'observed_at' NULLS FIRST, id
+"""
+
+# The calendar stops showing the row. Its date is part of its identity, so the
+# same date coming back rewrites this evidence and shows it again.
+WITHDRAW_SQL = """
+UPDATE calendar_entries SET evidence = evidence || jsonb_build_object('date_withdrawn_since', now())
+WHERE id = ANY(%s) AND origin = 'tmdb_upcoming' AND jsonb_typeof(evidence) = 'object'
+"""
+
+MAX_RECHECKS = 200
+# Past this share, suspect TMDB rather than believe that many lost their date.
+MAX_WITHDRAWN_SHARE = 0.10
+
+
+class Stored(NamedTuple):
+    id: int
+    tmdb_id: int
+    media_type: str
+    title: str
+    language: str | None
+    details: str | None
+    poster_url: str | None
+    release_date: str
+    signals: dict | None
+    date_source: str
+    season_number: int | None
+
+
+def stored_upcoming(cur, media_type: str, date_sources: list[str], region: str | None, today: str) -> list[Stored]:
+    """Dates still ahead that came from TMDB, the longest unchecked first."""
+    cur.execute(STORED_UPCOMING_SQL, {"media_type": media_type, "today": today,
+                                      "date_sources": date_sources, "region": region})
+    return [Stored(*row) for row in cur.fetchall()]
+
+
+def withdraw(cur, ids: list[int], stored: int) -> int:
+    """Hide dates TMDB no longer gives; returns how many."""
+    if not ids:
+        return 0
+    if len(ids) > max(3, MAX_WITHDRAWN_SHARE * stored):
+        print(f"  {len(ids)} dates withdrawn at once is too many to believe; none hidden")
+        return 0
+    cur.execute(WITHDRAW_SQL, (ids,))
+    return cur.rowcount
+
+
+def with_former_ranks(signals: dict, former: dict | None) -> dict:
+    """A title checked on its own has no month to be ranked in, so it keeps the
+    place it had."""
+    return {**signals, "month_rank": (former or {}).get("month_rank", UNRANKED),
+            "language_rank": (former or {}).get("language_rank", UNRANKED)}
+
+
+def recheck_films(session, tmdb_key, stored: list[Stored], written: set[int], region: str, today: str) -> tuple[list[dict], list[int]]:
+    """(rows to write, ids whose date is gone) for stored films this run did not
+    come across: a film postponed past the window, or one TMDB no longer dates
+    here, is in no month's results, and its old date would stay up."""
+    rows, withdrawn = [], []
+    checked: dict[int, tuple] = {}
+    for film in [film for film in stored if film.tmdb_id not in written][:MAX_RECHECKS]:
+        if film.tmdb_id not in checked:
+            dates: dict[int, set[str]] = {}
+            signals: dict[int, dict] = {}
+            window = theatrical_window(session, tmdb_key, film.tmdb_id, region, None, dates, signals)
+            checked[film.tmdb_id] = (window, dates.get(film.tmdb_id), signals.get(film.tmdb_id))
+        (first, origin_region, origin_date), dates_now, facts = checked[film.tmdb_id]
+        if dates_now is None:
+            continue  # Not on TMDB at all: verify_calendar_tmdb_links.py deals with those.
+        if not dates_now:
+            withdrawn.append(film.id)
+            continue
+        if is_withheld(film.title, "movie", film.tmdb_id, established=facts["imdb"] and facts["company"]):
+            continue
+        day = film.release_date if film.release_date in dates_now else min(
+            (d for d in dates_now if d >= today), default=max(dates_now))
+        facts = with_former_ranks(facts, film.signals)
+        facts["notable"] = film_is_notable(facts)
+        rows.append({
+            "release_date": day, "title": film.title, "language": film.language, "entry_type": "Movie",
+            "is_theatrical": True, "platform": None, "details": film.details,
+            "source_url": f"https://www.themoviedb.org/movie/{film.tmdb_id}", "tmdb_id": film.tmdb_id,
+            "media_type": "movie", "poster_url": film.poster_url,
+            "origin_region": origin_region if day == first else None,
+            "origin_release_date": origin_date if day == first else None,
+            "event_region": region,
+            "source_key": source_record_key(region, "movie", film.tmdb_id, "theatrical", day),
+            "signals": facts,
+        })
+    return rows, withdrawn
 
 
 def month_ranges(start: date, months: int) -> list[tuple[str, str]]:
@@ -314,6 +417,9 @@ def main() -> int:
     regional_dates: dict[int, set[str]] = {}
     signals: dict[int, dict] = {}
     withheld = 0
+    today = date.today().isoformat()
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        stored = stored_upcoming(cur, "movie", ["tmdb_regional_theatrical"], args.region, today)
 
     try:
         for month_start, month_end in ranges:
@@ -387,6 +493,7 @@ def main() -> int:
 
             # TMDB first_air_date is global and cannot establish a regional
             # television or streaming premiere. Do not write it as one.
+        rechecked, withdrawn = recheck_films(session, tmdb_key, stored, {row["tmdb_id"] for row in rows}, args.region, today)
     except TmdbUnavailable as err:
         print(f"\nTMDB unreachable: {err}", file=sys.stderr)
         print("Nothing was written. Re-run when the network settles.", file=sys.stderr)
@@ -394,6 +501,10 @@ def main() -> int:
 
     if withheld:
         print(f"{withheld} abusive or spam listing(s) withheld")
+    known = {(film.tmdb_id, film.release_date) for film in stored}
+    moved = sum((row["tmdb_id"], row["release_date"]) not in known for row in rechecked)
+    print(f"{len(rechecked) + len(withdrawn)} other upcoming film dates rechecked: {moved} moved, {len(withdrawn)} withdrawn")
+    rows.extend(rechecked)
 
     if args.dry_run:
         for row in rows:
@@ -415,7 +526,8 @@ def main() -> int:
                     inserted += 1
                 else:
                     updated += 1
-            superseded = superseded_rows(cur, regional_dates, args.region, date.today().isoformat())
+            hidden = withdraw(cur, withdrawn, len(stored))
+            superseded = superseded_rows(cur, regional_dates, args.region, today)
         conn.commit()
 
     for row_id, title, tmdb_id, stored_date in superseded:
@@ -424,6 +536,8 @@ def main() -> int:
     if superseded:
         print(f"{len(superseded)} upcoming row(s) on a date TMDB no longer lists; left unchanged for review")
 
+    if hidden:
+        print(f"{hidden} film date(s) TMDB no longer gives are now hidden")
     print(f"\n{inserted} new calendar rows, {updated} existing rows enriched, {skipped} identity/evidence conflicts skipped for review")
     return 0
 
