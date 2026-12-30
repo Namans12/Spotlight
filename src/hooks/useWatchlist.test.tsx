@@ -339,3 +339,27 @@ describe('the email switch', () => {
     expect(result.current.auth.isAuthenticated).toBe(false);
   });
 });
+
+describe('renaming a list', () => {
+  it('shows the new name, and says whether it was saved', async () => {
+    let name = 'Horror';
+    let broken = false;
+    serve({
+      '/api/auth': signedIn,
+      '/api/watchlist/state': () => json(emptyState({ customLists: [{ id: 7, name, createdAt: 0 }] })),
+      '/api/watchlist/lists/7': (method, body) => {
+        if (broken || method !== 'PATCH') return json({ error: 'boom' }, 500);
+        name = String(body?.name);
+        return json({ id: 7, name, createdAt: 0 });
+      },
+    });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.wl.customLists).toHaveLength(1));
+    await act(async () => expect(await result.current.wl.renameList(7, 'Scary')).toBe(true));
+    await waitFor(() => expect(result.current.wl.customLists[0].name).toBe('Scary'));
+    broken = true;
+    await act(async () => expect(await result.current.wl.renameList(7, 'Other')).toBe(false));
+    expect(toast.error).toHaveBeenCalledWith('Could not rename that list', expect.anything());
+    expect(result.current.wl.customLists[0].name).toBe('Scary');
+  });
+});

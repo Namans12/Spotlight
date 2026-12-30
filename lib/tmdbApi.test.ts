@@ -136,3 +136,46 @@ describe('rate limiting', () => {
     for (let i = 0; i < 60; i += 1) expect((await get(`providers-batch?ids=${padded}`, from)).status).toBe(200);
   });
 });
+
+describe('listings the calendar must never show', () => {
+  const BLOCKED = 1721244;
+  const row = (id: number, title: string, over = {}) => ({ id, title, media_type: 'movie', vote_count: 0, release_date: '2020-01-01', ...over });
+  const rows = [
+    row(BLOCKED, 'Any Title', { vote_count: 500 }),
+    row(1, 'Example Wallet Customer Service Number'),
+    row(2, 'Example Chutiya'),
+    row(3, "Randi's Garden", { vote_count: 40 }),
+    row(4, '【Real Anime】', { vote_count: 900 }),
+    row(5, 'Ordinary Film'),
+  ];
+  const ids = (list: { id: number }[]) => list.map((item) => item.id).sort();
+
+  it.each(['search?q=x', 'trending', 'popular-movies', 'recommendations?type=movie&id=9', 'similar?type=movie&id=9',
+    'discover?type=movie'])('are left out of %s', async (path) => {
+    vi.mocked(fetch).mockImplementation(async () => reply({ results: rows }));
+    expect(ids((await get(path)).json)).toEqual([3, 4, 5]);
+  });
+
+  it('are never suggested beside another title', async () => {
+    vi.mocked(fetch).mockImplementation(async () => reply({ results: rows }));
+    // The ordinary film has too few votes to be suggested at all.
+    expect(ids((await get('you-may-also-like?type=movie&id=9')).json)).toEqual([3, 4]);
+  });
+
+  it('are left out of a person’s page', async () => {
+    vi.mocked(fetch).mockImplementation(async () => reply({ id: 8, name: 'P', combined_credits: { cast: rows, crew: [] } }));
+    expect(ids((await get('person?id=8')).json.credits)).toEqual([3, 4, 5]);
+  });
+
+  it('have no page of their own, while a real film with an odd name does', async () => {
+    const open = async (id: number, body: object) => {
+      vi.mocked(fetch).mockImplementation(async () => reply(body));
+      return (await get(`detail?type=movie&id=${id}`)).status;
+    };
+    expect(await open(BLOCKED, row(BLOCKED, 'Any Title', { imdb_id: 'tt1', production_companies: [{}], vote_count: 500 }))).toBe(404);
+    expect(await open(1, rows[1])).toBe(404);
+    expect(await open(2, rows[2])).toBe(404);
+    expect(await open(6, row(6, "Randi's Garden", { imdb_id: 'tt2', production_companies: [{}] }))).toBe(200);
+    expect(await open(5, rows[5])).toBe(200);
+  });
+});

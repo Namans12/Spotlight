@@ -44,6 +44,7 @@ export const watchlistStub = {
   reorderWatchlist: vi.fn(),
   reorderWatchLater: vi.fn(),
   createList: vi.fn(),
+  renameList: vi.fn(),
   deleteList: vi.fn(),
   addToCustomList: vi.fn(),
   removeFromCustomList: vi.fn(),

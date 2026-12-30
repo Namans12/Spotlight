@@ -305,6 +305,12 @@ export function useWatchlist() {
     onError: onError('create that list'),
   });
 
+  const renameListMutation = useMutation({
+    mutationFn: (vars: { listId: number; name: string }) => api.renameCustomList(vars.listId, vars.name),
+    onSuccess: invalidate,
+    onError: onError('rename that list'),
+  });
+
   const deleteListMutation = useMutation({
     mutationFn: (listId: number) => api.deleteCustomList(listId),
     onSuccess: invalidate,
@@ -430,6 +436,7 @@ export function useWatchlist() {
     if (!requireLogin()) return;
     createListMutation.mutate(name);
   };
+  const renameList = (listId: number, name: string) => succeeded(renameListMutation.mutateAsync({ listId, name }));
   const deleteList = (listId: number) => deleteListMutation.mutate(listId);
 
   const addToCustomList = (listId: number, movie: Movie) => {
@@ -461,6 +468,7 @@ export function useWatchlist() {
     reorderWatchlist,
     reorderWatchLater,
     createList,
+    renameList,
     deleteList,
     addToCustomList,
     removeFromCustomList,

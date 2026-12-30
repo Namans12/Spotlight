@@ -89,6 +89,36 @@ describe('custom lists', () => {
     expect(screen.getByText('Alien')).toBeInTheDocument();
   });
 
+  it('renames a list, and keeps what was typed when that fails', async () => {
+    const user = userEvent.setup();
+    watchlistStub.renameList.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    renderList('/list/lists');
+    await user.click(screen.getByRole('button', { name: 'Rename list Horror' }));
+    const name = screen.getByRole('textbox', { name: 'New name' });
+    expect(name).toHaveValue('Horror');
+    await user.clear(name);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.type(name, '  Scary films {Enter}');
+    expect(watchlistStub.renameList).toHaveBeenCalledWith(7, 'Scary films');
+    expect(name).toHaveValue('  Scary films ');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(watchlistStub.renameList).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('saves nothing when the name is unchanged or the rename is cancelled', async () => {
+    const user = userEvent.setup();
+    renderList('/list/lists');
+    await user.click(screen.getByRole('button', { name: 'Rename list Horror' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Rename list Horror' }));
+    await user.type(screen.getByRole('textbox', { name: 'New name' }), 'x');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(watchlistStub.renameList).not.toHaveBeenCalled();
+  });
+
   it('asks before deleting, saying which list and how much is in it', async () => {
     const user = userEvent.setup();
     renderList('/list/lists');

@@ -449,11 +449,11 @@ with empty arrays on any failure so a title page never fails to render over a
 relation lookup.
 
 **Where it shows up.** A title's detail page carries a *Watch order* button
-when it has relations (and nothing at all when it doesn't); recommendations
-sit behind a *You may also like* toggle beside it, collapsed by default. The
-button opens `/title/:type/:id/connections`, which plots the full chain as a
-timeline — numbered position, cover art, release date, a "you're here" marker,
-and a connector that fills as you scroll.
+when it has relations (and nothing at all when it doesn't). *You may also like*
+is a row at the foot of the page. The button opens
+`/title/:type/:id/connections`, which plots the full chain as a timeline —
+numbered position, cover art, release date, a "you're here" marker, and a
+connector that fills as you scroll.
 
 That view walks the chain at `MAX_DEPTH` and needs **zero** TMDB calls: every
 node, including the title you're on, renders from denormalised columns on
