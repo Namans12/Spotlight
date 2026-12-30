@@ -15,6 +15,7 @@ import {
   tmdbPerson,
   tmdbDetail,
   tmdbDiscover,
+  tmdbSearchMulti,
 } from './tmdbProxy';
 
 function watchProvidersPayload(region: string, buckets: Record<string, { provider_name: string }[]>) {
@@ -129,6 +130,15 @@ describe('tmdbWatchProvidersBatch', () => {
     expect(Object.keys(result.providers)).not.toContain(providerCacheKey({ mediaType: 'movie', id: 1 }));
     expect(result.availability['movie:1']).toBeUndefined();
     expect(result.hadFailures).toBe(true);
+  });
+
+  it('leaves out a title TMDB has deleted without calling the batch incomplete', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse(200, watchProvidersPayload('IN', {})))
+      .mockResolvedValueOnce(jsonResponse(404, {}));
+    const result = await tmdbWatchProvidersBatch([{ mediaType: 'movie', id: 1 }, { mediaType: 'movie', id: 2 }], 'IN');
+    expect(result.providers).toEqual({ 'movie:1': [] });
+    expect(result.hadFailures).toBe(false);
   });
 
   it('reports no failures when every key genuinely has no providers', async () => {
@@ -656,5 +666,21 @@ describe('discover lanes', () => {
   });
   it('leaves an ordinary discover alone', async () => {
     expect(await lane({ mediaType: 'tv' })).not.toHaveProperty('watch_region');
+  });
+});
+
+describe('scores from a handful of votes', () => {
+  it('are left out of lists, person pages and title pages', async () => {
+    const few = { id: 1, media_type: 'movie', title: 'One vote', vote_average: 10, vote_count: 1 };
+    const many = { ...few, id: 2, vote_average: 7.4, vote_count: 900 };
+    const scores = (rows: { id: number; voteAverage: number }[]) => Object.fromEntries(rows.map((row) => [row.id, row.voteAverage]));
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { results: [few, many] }));
+    expect(scores(await tmdbSearchMulti('vote'))).toEqual({ 1: 0, 2: 7.4 });
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { id: 5, name: 'P', combined_credits: { cast: [few, many] } }));
+    expect(scores((await tmdbPerson(5))!.credits)).toEqual({ 1: 0, 2: 7.4 });
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, few));
+    expect((await tmdbDetail('movie', 1))!.rating).toBeNull();
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, many));
+    expect((await tmdbDetail('movie', 2))!.rating).toBe(7.4);
   });
 });

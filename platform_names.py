@@ -136,4 +136,6 @@ def normalize_platforms(raw: object) -> tuple[str, ...]:
             continue
         seen.add(name)
         out.append(name)
-    return tuple(out)
+    # "Sonyliv Amazon Channel" says nothing more once SonyLIV itself is listed.
+    services = {name: normalize_platform(_ADD_ON_CHANNEL.sub("", name)) for name in out}
+    return tuple(name for name in out if services[name] == name or services[name] not in seen)

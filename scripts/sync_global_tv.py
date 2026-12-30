@@ -16,7 +16,8 @@ import requests
 from psycopg.types.json import Jsonb
 
 from lib_relations import TmdbUnavailable, load_local_env, rate_limit_gap, tmdb_get
-from sync_calendar_tmdb import discover, month_ranges, MAX_PAGES_TV, REGIONAL_LANGUAGES, REQUEST_GAP_SECONDS
+from sync_calendar_tmdb import (MAX_PAGES_TV, MAX_RECHECKS, REGIONAL_LANGUAGES, REQUEST_GAP_SECONDS, discover, month_ranges,
+                                stored_upcoming, with_former_ranks, withdraw)
 from lib_py.calendar_guard import is_withheld
 from lib_py.event_identity import source_record_key
 from lib_py.notability import SEASON_VOTES, assign_ranks, new_show_is_notable, season_is_notable
@@ -184,6 +185,36 @@ def collect_seasons(session, key, ranges, saved=(), fetch=discover, details=None
     return rows
 
 
+def recheck_shows(stored, written, details):
+    """(rows to write, ids whose date is gone) for stored dates this run did not
+    come across, which is where a postponed show ends up."""
+    rows, withdrawn = [], []
+    for show in [s for s in stored if (s.tmdb_id, s.season_number) not in written][:MAX_RECHECKS]:
+        detail = details(show.tmdb_id)
+        if not detail:
+            continue  # Not on TMDB at all: verify_calendar_tmdb_links.py deals with those.
+        season = show.season_number
+        if season is None:
+            day = detail.get('first_air_date')
+        else:
+            day = new_seasons(detail, date.min, date.max).get(season)
+        if not _day(day):
+            withdrawn.append(show.id)
+            continue
+        if is_withheld(show.title, 'tv', show.tmdb_id):
+            continue
+        signals = with_former_ranks(show_signals({}, detail), show.signals)
+        if season is None:
+            signals['notable'] = new_show_is_notable(signals, STREAMING_NETWORKS)
+            key, event = ('first_air',), {'date_source': 'tmdb_global_first_air', 'event_kind': 'global_premiere'}
+        else:
+            signals['notable'] = season_is_notable(signals, STREAMING_NETWORKS)
+            key, event = ('season', season), {'date_source': 'tmdb_global_season_air', 'event_kind': 'season_premiere', 'season_number': season}
+        rows.append(_row(show.tmdb_id, day, show.title, show.language, show.details, detail.get('poster_path'), key,
+                         {**event, 'signals': signals}))
+    return rows, withdrawn
+
+
 def saved_shows(cur) -> list[int]:
     """The shows people saved most recently, watched ones included: those are the
     ones whose next season matters. Ids only: this runs in a public log."""
@@ -210,12 +241,17 @@ def main():
     details = Details(session, key)
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
         saved = saved_shows(cur)
+        stored = stored_upcoming(cur, 'tv', ['tmdb_global_first_air', 'tmdb_global_season_air'], None, date.today().isoformat())
     try:
         rows = collect(session, key, ranges, countries, details=details)
         rows += collect_seasons(session, key, ranges, saved, details=details)
+        written = {(row['tmdb_id'], row['evidence'].get('season_number')) for row in rows}
+        rechecked, withdrawn = recheck_shows(stored, written, details)
     except TmdbUnavailable:
         print('TMDB unavailable; no rows written.')
         return 1
+    print(f'{len(rechecked) + len(withdrawn)} other upcoming show dates rechecked; {len(withdrawn)} withdrawn')
+    rows += rechecked
     if args.dry_run:
         for row in sorted(rows, key=lambda r: r['release_date']):
             facts = row['evidence']['signals']
@@ -232,8 +268,9 @@ def main():
         with conn.cursor() as cur:
             for row in rows:
                 cur.execute(UPSERT, {**row, 'evidence': Jsonb(row['evidence'])})
+            hidden = withdraw(cur, withdrawn, len(stored))
         conn.commit()
-    print(f'{len(rows)} global air dates processed')
+    print(f'{len(rows)} global air dates processed, {hidden} withdrawn ones hidden')
     return 0
 
 

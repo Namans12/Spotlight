@@ -66,6 +66,11 @@ WHERE (
 ) > (
     CASE title_relations.kind WHEN 'must' THEN 1 ELSE 0 END,
     CASE title_relations.source WHEN 'tmdb' THEN 3 WHEN 'wikidata' THEN 2 WHEN 'seed' THEN 1 ELSE 0 END
+) OR (
+    -- The same link from the same source, with a new title, poster or date.
+    EXCLUDED.kind = title_relations.kind AND EXCLUDED.source = title_relations.source
+    AND (EXCLUDED.to_title, EXCLUDED.to_poster_path, EXCLUDED.to_release_date)
+      IS DISTINCT FROM (title_relations.to_title, title_relations.to_poster_path, title_relations.to_release_date)
 )
 RETURNING (xmax = 0) AS inserted
 """

@@ -117,7 +117,8 @@ export function calendarTitleKey(title: string): string {
     .trim();
 }
 
-/** Normalizes a provider list, dropping blanks and duplicates while keeping order. */
+/** Normalizes a provider list, dropping blanks, duplicates, and a channel add-on
+ *  whose own service is already there. */
 export function normalizePlatforms(raw: readonly string[] | null | undefined): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -127,5 +128,9 @@ export function normalizePlatforms(raw: readonly string[] | null | undefined): s
     seen.add(name);
     out.push(name);
   }
-  return out;
+  // "Sonyliv Amazon Channel" says nothing more once SonyLIV itself is listed.
+  return out.filter((name) => {
+    const service = normalizePlatform(name.replace(ADD_ON_CHANNEL, ""));
+    return service === name || !seen.has(service);
+  });
 }

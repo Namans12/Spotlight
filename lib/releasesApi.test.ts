@@ -42,4 +42,18 @@ describe('release digest window', () => {
     expect(payload.out_now.sections.english.map((item: { tmdb_id: number }) => item.tmdb_id)).toEqual([1, 7]);
     expect(payload.out_now.sections.english[1].providers).toEqual([]);
   });
+
+  it('leaves out spam and blocked titles', async () => {
+    const row = {
+      tmdb_id: '1', media_type: 'movie', title: 'Title', language: 'en', release_date: '2026-11-09', rating: null, popularity: '1',
+      overview: '', tmdb_url: '', poster_url: null, providers: ['Netflix'], section: 'english', window_start: '2026-11-09',
+      window_end: '2026-11-10', generated_at: '2026-11-09', evidence: { region: 'IN', date_source: 'tmdb_regional_digital' },
+    };
+    db.query.mockReset().mockResolvedValueOnce([row, { ...row, tmdb_id: '2', title: 'Example Refund Support Number' },
+      { ...row, tmdb_id: '1721244' }]).mockResolvedValueOnce([]);
+    let body = '';
+    const response = { statusCode: 0, setHeader: vi.fn(), end: (value: string) => { body = value; } };
+    await handler({ url: '/api/releases?region=IN' } as IncomingMessage, response as unknown as ServerResponse);
+    expect(JSON.parse(body).out_now.sections.english.map((item: { tmdb_id: number }) => item.tmdb_id)).toEqual([1]);
+  });
 });

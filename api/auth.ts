@@ -104,12 +104,19 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         return;
       }
 
+      // Ours to fix, not the visitor's: reported as a server error below.
+      if (!process.env.GOOGLE_CLIENT_ID) throw new Error("GOOGLE_CLIENT_ID is not set");
+
       let google;
       try {
         google = await verifyGoogleIdToken(idToken);
       } catch (err) {
-        res.statusCode = 401;
-        res.end(JSON.stringify({ error: "Google sign-in could not be verified" }));
+        // Google's library repeats the whole token after a colon.
+        const reason = err instanceof Error ? err.message.split(":")[0] : "unknown error";
+        console.error("[auth] Google token not accepted", reason);
+        const unreachable = /verification certificates/i.test(reason);
+        res.statusCode = unreachable ? 503 : 401;
+        res.end(JSON.stringify({ error: unreachable ? "Google could not be reached. Please try again." : "Google sign-in could not be verified" }));
         return;
       }
 

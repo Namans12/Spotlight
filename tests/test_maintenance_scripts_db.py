@@ -136,3 +136,50 @@ def test_staging_copy_cannot_alert_real_accounts():
                 assert conn.execute('SELECT notify_watchlist_drops FROM public.users').fetchall() == [(True,)]
         finally:
             admin.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))
+
+
+def test_a_withdrawn_date_is_hidden_until_it_returns(conn):
+    import sync_calendar_tmdb as sync
+
+    row = dict(release_date='2027-02-12', title='Film', language='hi', entry_type='Movie', is_theatrical=True, platform=None, details=None,
+               source_url='https://www.themoviedb.org/movie/7', tmdb_id=7, media_type='movie', poster_url=None, origin_region=None,
+               origin_release_date=None, event_region='IN', source_key='7-a', signals=Jsonb({'month_rank': 4}))
+    with conn.cursor() as cur:
+        cur.execute(sync.UPSERT_SQL, row)
+        upcoming = lambda: sync.stored_upcoming(cur, 'movie', ['tmdb_regional_theatrical'], 'IN', '2026-12-30')
+        [film] = upcoming()
+        assert (film.tmdb_id, film.release_date, film.signals) == (7, '2027-02-12', {'month_rank': 4})
+        assert sync.withdraw(cur, [film.id], 1) == 1
+        assert upcoming() == []
+        cur.execute(sync.UPSERT_SQL, row)
+        assert len(upcoming()) == 1
+
+
+def test_scores_are_looked_up_again_for_titles_people_opened(conn):
+    import backfill_ratings as ratings
+    import backfill_seasons as seasons
+
+    for table in ('title_ratings', 'title_seasons', 'watchlist_items'):
+        conn.execute(f'CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)')
+    conn.execute("""INSERT INTO title_ratings (tmdb_id, media_type, not_found, fetched_at)
+                    VALUES (1, 'movie', true, now() - interval '8 days'), (2, 'movie', true, now())""")
+    conn.execute("INSERT INTO title_seasons (tmdb_id, media_type, not_found, fetched_at) VALUES (5, 'tv', true, now() - interval '31 days')")
+    conn.execute("""INSERT INTO calendar_entries (release_date, title, entry_type, origin, source_key, tmdb_id, media_type)
+                    VALUES (current_date - 3, 'Out', 'Movie', 'tmdb_upcoming', 'a', 3, 'movie'),
+                           (current_date + 30, 'Not out', 'Movie', 'tmdb_upcoming', 'b', 4, 'movie'),
+                           (current_date + 30, 'Show', 'Show', 'tmdb_upcoming', 'c', 6, 'tv')""")
+    assert [row[0] for row in conn.execute(ratings.CANDIDATE_SQL, (7, 400)).fetchall()] == [3, 1]
+    assert [row[0] for row in conn.execute(seasons.CANDIDATE_SQL, (30, 400)).fetchall()] == [6, 5]
+
+
+def test_a_stored_link_takes_the_new_title_but_not_a_weaker_source(conn):
+    from lib_relations import UPSERT_SQL
+    conn.execute('CREATE TEMP TABLE title_relations (LIKE public.title_relations INCLUDING ALL)')
+    link = dict(from_media_type='movie', from_tmdb_id=1, to_media_type='movie', to_tmdb_id=2, kind='must', direction='after', reason=None,
+                source='tmdb', confidence=0.95, to_title='Untitled Sequel', to_poster_path=None, to_release_date=None)
+    title = lambda: conn.execute('SELECT to_title FROM title_relations').fetchone()[0]
+    conn.execute(UPSERT_SQL, link)
+    conn.execute(UPSERT_SQL, {**link, 'to_title': 'Two'})
+    assert title() == 'Two'
+    conn.execute(UPSERT_SQL, {**link, 'to_title': 'Wrong', 'source': 'seed'})
+    assert title() == 'Two'

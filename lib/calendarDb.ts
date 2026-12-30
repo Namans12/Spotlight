@@ -40,6 +40,37 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
       WHERE origin = 'tmdb_upcoming' AND tmdb_id IS NOT NULL AND evidence IS NOT NULL
       GROUP BY 1, 2, 3, 4, 5
       HAVING count(DISTINCT release_date) > 1
+    ),
+    -- The India cinema dates TMDB confirms near this month, from TMDB's own rows only:
+    -- a list row's TMDB link may never have been verified.
+    confirmed AS MATERIALIZED (
+      SELECT id, tmdb_id, language, release_date, created_at, evidence->>'observed_at' AS observed_at, lower(regexp_replace(title, '[[:space:][:punct:]‘’“”–—·]+', '', 'g')) AS title_key
+      FROM calendar_entries
+      WHERE origin = 'tmdb_upcoming' AND media_type = 'movie'
+        AND evidence->>'date_source' = 'tmdb_regional_theatrical' AND evidence->>'region' = ${region}
+        AND evidence->>'tmdb_missing_since' IS NULL AND evidence->>'date_withdrawn_since' IS NULL
+        AND release_date BETWEEN ${monthStart}::date - 180 AND ${monthStart}::date + 211
+    ),
+    listed AS MATERIALIZED (
+      SELECT id AS row_id, tmdb_id, language, release_date, lower(regexp_replace(title, '[[:space:][:punct:]‘’“”–—·]+', '', 'g')) AS title_key
+      FROM calendar_entries
+      WHERE media_type = 'movie' AND date_trunc('month', release_date::timestamp) = date_trunc('month', ${monthStart}::date)
+    ),
+    -- The one last confirmed for each listed film. Two joins rather than one with OR,
+    -- which would compare every listing with every confirmed date.
+    last_confirmed AS (
+      SELECT DISTINCT ON (row_id) row_id,
+        jsonb_build_object('tmdbId', tmdb_id, 'releaseDate', release_date::text, 'observedAt', observed_at, 'createdAt', created_at) AS confirmed
+      FROM (
+        SELECT listed.row_id, abs(confirmed.release_date - listed.release_date) AS apart, confirmed.*
+        FROM listed JOIN confirmed ON confirmed.tmdb_id = listed.tmdb_id
+        UNION ALL
+        SELECT listed.row_id, abs(confirmed.release_date - listed.release_date), confirmed.*
+        FROM listed JOIN confirmed ON confirmed.title_key = listed.title_key AND confirmed.language = listed.language
+        WHERE listed.title_key <> ''
+      ) pairs
+      WHERE id <> row_id AND apart <= 180
+      ORDER BY row_id, left(observed_at, 10) DESC, apart
     )
     SELECT id, origin, release_date::text AS release_date, title, language, entry_type, platform_or_distributor,
       tmdb_id, media_type, details, poster_url, origin_region, origin_release_date::text AS origin_release_date,
@@ -52,21 +83,8 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
           AND redated.region IS NOT DISTINCT FROM calendar_entries.evidence->>'region'
           AND redated.season IS NOT DISTINCT FROM calendar_entries.evidence->>'season_number'
       ) END AS recorded_dates,
-      -- The India cinema date TMDB last confirmed for this film, from TMDB's own rows only:
-      -- a list row's TMDB link may never have been verified.
-      CASE WHEN media_type = 'movie' THEN (
-        SELECT jsonb_build_object('tmdbId', confirmed.tmdb_id, 'releaseDate', confirmed.release_date::text, 'observedAt', confirmed.evidence->>'observed_at',
-          'createdAt', confirmed.created_at)
-        FROM calendar_entries confirmed
-        WHERE confirmed.id <> calendar_entries.id AND confirmed.origin = 'tmdb_upcoming' AND confirmed.media_type = 'movie'
-          AND confirmed.evidence->>'date_source' = 'tmdb_regional_theatrical' AND confirmed.evidence->>'region' = ${region}
-          AND confirmed.evidence->>'tmdb_missing_since' IS NULL
-          AND (confirmed.tmdb_id = calendar_entries.tmdb_id OR
-               (lower(confirmed.title) = lower(calendar_entries.title) AND confirmed.language = calendar_entries.language))
-          AND abs(confirmed.release_date - calendar_entries.release_date) <= 180
-        ORDER BY left(confirmed.evidence->>'observed_at', 10) DESC, abs(confirmed.release_date - calendar_entries.release_date) LIMIT 1
-      ) END AS confirmed
-    FROM calendar_entries
+      last_confirmed.confirmed
+    FROM calendar_entries LEFT JOIN last_confirmed ON last_confirmed.row_id = calendar_entries.id
     WHERE date_trunc('month', release_date::timestamp) = date_trunc('month', ${monthStart}::date)
       AND (evidence->>'region' IS NULL OR evidence->>'region' = ${region} OR
            (origin IN ('wikipedia','csv_seed','district_in') AND evidence->>'date_source' IN ('tmdb_regional_theatrical','tmdb_global_first_air')))
@@ -137,6 +155,8 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
 
   for (const row of releaseRows) {
     const platforms = normalizePlatforms(row.providers);
+    // A real service carrying it settles what a title alone cannot.
+    if (isWithheld(row.title, row.media_type, Number(row.tmdb_id), platforms.length > 0)) continue;
     add({ releaseDate: String(row.release_date), title: row.title, language: row.language,
       mediaType: row.media_type, kind: "streaming", isTheatrical: false,
       platform: platforms[0] ?? null, platforms, region, tmdbId: Number(row.tmdb_id),
@@ -171,6 +191,8 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     if (row.origin === 'tmdb_upcoming' && row.evidence == null && !review) continue;
     // TMDB deleted the listing, which was this row's only source.
     if (row.origin === 'tmdb_upcoming' && row.evidence?.tmdb_missing_since && !review) continue;
+    // TMDB keeps the title but no longer gives it a date here.
+    if (row.origin === 'tmdb_upcoming' && row.evidence?.date_withdrawn_since && !review) continue;
     // A reviewed date stays for its reviewer to settle.
     if (!review && dateHasMoved(String(row.release_date), row.evidence?.observed_at, row.recorded_dates)) {
       moved.push({ title: row.title, language: row.language, releaseDate: String(row.release_date) });
@@ -209,11 +231,12 @@ export async function getCalendarMonth(sql: postgres.Sql, month: string, region 
     const sameFilm = confirmed != null && filmId != null && Number(confirmed.tmdbId) === Number(filmId);
     // A shared name alone counts only when the dates are close.
     const close = confirmed != null && (sameFilm || daysApart(confirmed.releaseDate, String(row.release_date)) <= 60);
-    if (confirmed && close && row.origin !== 'tmdb_upcoming' && !regionalEvidence && review?.type !== 'regional' &&
+    // A film's arrival on a streaming service is another event, not another cinema date.
+    if (confirmed && close && kind !== 'streaming' && row.origin !== 'tmdb_upcoming' && !regionalEvidence && review?.type !== 'regional' &&
         !(bare && confirmed.releaseDate === String(row.release_date))) continue;
     // A date someone checked by hand gives way once TMDB has carried another one
     // for the same film well after that check: the film was postponed.
-    if (confirmed && sameFilm && (review || row.origin !== 'tmdb_upcoming') &&
+    if (confirmed && sameFilm && kind !== 'streaming' && (review || row.origin !== 'tmdb_upcoming') &&
         dateHasMoved(String(row.release_date), lastChecked(row.evidence?.observed_at, review?.checkedAt), [confirmed], REVIEW_HOLDS_MS)) continue;
     const parts = splitPlatformField(row.platform_or_distributor);
     const platforms = globalPremiere || review?.type === 'season' || review?.type === 'event' ? [] : kind === "streaming" ? normalizePlatforms(parts.filter(isKnownStreamer)) : parts;

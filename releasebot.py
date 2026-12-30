@@ -39,6 +39,7 @@ import requests
 from requests.adapters import HTTPAdapter, Retry
 
 import news_sources
+from lib_py.ratings import settled_score
 from platform_names import normalize_platform, normalize_platforms
 
 
@@ -421,7 +422,7 @@ def normalize_movie(raw: dict[str, Any], providers: tuple[str, ...] = ()) -> Rel
         media_type="movie",
         language=raw.get("original_language") or "unknown",
         release_date=raw.get("release_date") or "TBA",
-        rating=raw.get("vote_average"),
+        rating=settled_score(raw),
         popularity=float(raw.get("popularity") or 0),
         overview=raw.get("overview") or "",
         tmdb_url=tmdb_item_url("movie", raw["id"]),
@@ -437,7 +438,7 @@ def normalize_tv(raw: dict[str, Any], providers: tuple[str, ...] = ()) -> Releas
         media_type="tv",
         language=raw.get("original_language") or "unknown",
         release_date=raw.get("first_air_date") or "TBA",
-        rating=raw.get("vote_average"),
+        rating=settled_score(raw),
         popularity=float(raw.get("popularity") or 0),
         overview=raw.get("overview") or "",
         tmdb_url=tmdb_item_url("tv", raw["id"]),
@@ -778,7 +779,7 @@ def _item_from_search(
         media_type=media_type,
         language=result.get("original_language") or "unknown",
         release_date=release_date,
-        rating=result.get("vote_average"),
+        rating=settled_score(result),
         popularity=float(result.get("popularity") or 0),
         overview=result.get("overview") or "",
         tmdb_url=tmdb_item_url(media_type, result["id"]),

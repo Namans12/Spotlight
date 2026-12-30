@@ -10,7 +10,9 @@ export function getDb() {
     if (!connectionString) {
       throw new Error("DATABASE_URL is not set");
     }
-    sql = postgres(connectionString, { max: 1 });
+    // The driver waits 30 seconds by default, which is longer than a function
+    // may run: an unreachable database would end in a timeout, not an error.
+    sql = postgres(connectionString, { max: 1, connect_timeout: 5 });
   }
   return sql;
 }
