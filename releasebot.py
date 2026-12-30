@@ -20,6 +20,7 @@ import json
 import os
 import re
 import smtplib
+import ssl
 import sys
 import threading
 import time
@@ -28,6 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -39,6 +41,8 @@ import requests
 from requests.adapters import HTTPAdapter, Retry
 
 import news_sources
+from lib_py.calendar_guard import is_withheld
+from lib_py.notability import INDIAN_FILM_POPULARITY, INDIAN_LANGUAGES
 from lib_py.ratings import settled_score
 from platform_names import normalize_platform, normalize_platforms
 
@@ -526,6 +530,7 @@ def fetch_ott_movies(
     end_date: str,
     language: str | None = None,
     per_query_limit: int = 20,
+    exclude_languages: Sequence[str] = (),
 ) -> list[ReleaseItem]:
     """OTT movie releases in [start_date, end_date] for the region.
 
@@ -542,8 +547,11 @@ def fetch_ott_movies(
     provider data only after a title is live, so requiring it would silently
     drop everything that releases this week (the bug that emptied the digest).
     """
+    # Most results are Hindi or English, so leaving those out takes a longer list.
+    pages = 4 if exclude_languages else 2
     confirmed = tmdb.discover(
         "movie",
+        pages=pages,
         region=tmdb.region,
         with_release_type="4",
         sort_by="popularity.desc",
@@ -553,6 +561,7 @@ def fetch_ott_movies(
     recent_start = (date.fromisoformat(start_date) - timedelta(days=180)).isoformat()
     streaming = tmdb.discover(
         "movie",
+        pages=pages,
         watch_region=tmdb.region,
         with_watch_monetization_types="flatrate",
         sort_by="popularity.desc",
@@ -560,9 +569,16 @@ def fetch_ott_movies(
         **{"primary_release_date.gte": recent_start, "primary_release_date.lte": end_date},
     )
 
+    # Before the cut: Hindi and English titles would otherwise use up the places
+    # and then be dropped, leaving next to nothing in any other language.
+    confirmed, streaming = (
+        [raw for raw in pool if raw.get("original_language") not in exclude_languages][:per_query_limit]
+        for pool in (confirmed, streaming)
+    )
+
     seen: set[int] = set()
     ordered: list[dict[str, Any]] = []
-    for raw in confirmed[:per_query_limit] + streaming[:per_query_limit]:
+    for raw in confirmed + streaming:
         movie_id = raw.get("id")
         if movie_id is None or movie_id in seen:
             continue
@@ -574,8 +590,9 @@ def fetch_ott_movies(
 
     items: list[ReleaseItem] = []
     for raw, details in zip(ordered, details_list):
-        movie_id = raw["id"]
         providers = resolve_providers(details, tmdb.region)
+        if is_withheld(raw.get("title"), "movie", raw["id"], established=bool(providers)):
+            continue
         for event_date in digital_release_dates(details, tmdb.region):
             if start_date <= event_date <= end_date:
                 enriched = dict(raw)
@@ -618,6 +635,8 @@ def fetch_ott_shows(
         providers = resolve_providers(details, tmdb.region)
         if not providers:
             continue  # linear-TV-only / not a streaming release in this region
+        if is_withheld(raw.get("name"), "tv", raw["id"], established=True):
+            continue
         items.append(normalize_tv(raw, providers))
     return items
 
@@ -641,17 +660,21 @@ def fetch_popular_ott(
 ) -> list[ReleaseItem]:
     """Any-language OTT releases above a popularity threshold (Tamil, Telugu, Korean...).
 
+    TMDB popularity is worldwide, so a film most of Tamil Nadu is watching scores
+    a fraction of a mid-size American one: Indian languages have their own bar.
+
     If the threshold filters everything out (TMDB popularity scores vary a
     lot week to week), fall back to the top titles by popularity so the
     section is never empty when releases exist.
     """
-    candidates = [
+    candidates = dedupe([
         item
-        for item in fetch_ott_movies(tmdb, start_date, end_date)
+        for item in fetch_ott_movies(tmdb, start_date, end_date, exclude_languages=exclude_languages)
         if item.language not in exclude_languages
-    ]
-    candidates = dedupe(candidates)
-    above = [item for item in candidates if item.popularity >= min_popularity]
+    ])
+    indian_bar = min(min_popularity, INDIAN_FILM_POPULARITY)
+    above = [item for item in candidates
+             if item.popularity >= (indian_bar if item.language in INDIAN_LANGUAGES else min_popularity)]
     if len(above) < 5:
         remaining = sorted(
             (item for item in candidates if item not in above),
@@ -1321,7 +1344,8 @@ def send_email_message(
     message.add_alternative(html_body, subtype="html")
 
     with smtplib.SMTP(smtp_host, smtp_port, timeout=30) as server:
-        server.starttls()
+        # Without a context the certificate is not checked, and the next line sends a password.
+        server.starttls(context=ssl.create_default_context())
         server.login(smtp_username, smtp_password)
         server.send_message(message)
 
@@ -1598,6 +1622,7 @@ def send_user_watchlist_alerts(
     users_with_matches: list[dict[str, Any]],
     conn: Any,
     email_sender: Any,
+    failures: list[str] | None = None,
 ) -> tuple[int, int]:
     """Emails each opted-in account about the titles from *their* watchlist
     that just landed.
@@ -1685,6 +1710,8 @@ def send_user_watchlist_alerts(
                 # One bad address must not stop the rest of the run, and
                 # nothing is recorded as sent, so the next run retries it.
                 print(f"  alert to user {user_id} failed: {type(exc).__name__}", file=sys.stderr)
+                if failures is not None:
+                    failures.append(type(exc).__name__)
                 continue
 
             accounts += 1
@@ -1744,7 +1771,8 @@ def send_watchlist_alerts(
                 try:
                     sender(text)
                 except Exception as exc:
-                    print(f"  {channel} alert for {match['media_type']}/{match['tmdb_id']} failed: {type(exc).__name__}", file=sys.stderr)
+                    # Not which title: the log is public and the watchlist is not.
+                    print(f"  {channel} alert failed: {type(exc).__name__}", file=sys.stderr)
                     if failures is not None:
                         failures.append(f"Owner {channel} alert failed: {type(exc).__name__}")
                     continue
@@ -2010,7 +2038,7 @@ def main() -> int:
                 else:
                     print(f"Watchlist check: 0 matches for {len(owner_emails)} owner email(s)")
             except Exception as exc:  # pragma: no cover
-                print(f"Watchlist-alert step failed (non-fatal): {type(exc).__name__}", file=sys.stderr)
+                failures.append(f"Watchlist-alert step failed: {type(exc).__name__}")
                 reset_transaction(db_conn)
 
     # Per-account alerts. Separate from the owner block above on purpose: that
@@ -2045,18 +2073,21 @@ def main() -> int:
                         html_body="".join(f"<p>{escape_html(line)}</p>" for line in text.splitlines() if line.strip()),
                     )
 
-                accounts, titles = send_user_watchlist_alerts(per_user, db_conn, _send_user_email)
+                unsent: list[str] = []
+                accounts, titles = send_user_watchlist_alerts(per_user, db_conn, _send_user_email, unsent)
                 print(
                     f"Per-user watchlist alerts: {len(per_user)} account(s) with matches, "
-                    f"emailed {accounts} about {titles} title(s)"
+                    f"emailed {accounts} about {titles} title(s)" + (f", {len(unsent)} failed" if unsent else "")
                 )
+                if unsent and not accounts:
+                    # One bounced address is that address; all of them is the mail account.
+                    failures.append(f"Every per-user watchlist email failed: {', '.join(sorted(set(unsent)))}")
             else:
                 print("Per-user watchlist alerts: no opted-in account had a match")
         except Exception as exc:  # pragma: no cover
-            # Non-fatal for the same reason the owner block is: the digest and
-            # the database refresh are the job's real output, and a mail
-            # failure must not fail the run or block the next one.
-            print(f"Per-user watchlist alerts failed (non-fatal): {type(exc).__name__}", file=sys.stderr)
+            # Everything else is already done and saved by now; a green run
+            # would only hide that nobody was told.
+            failures.append(f"Per-user watchlist alerts failed: {type(exc).__name__}")
 
     if db_conn is not None:
         db_conn.close()

@@ -178,3 +178,31 @@ def test_renumbered_citations_and_edited_cast_keep_the_same_identity():
     assert before[0]["source_fingerprint"] == after[0]["source_fingerprint"]
     moved = _rows(f"<tr><td>JAN</td><td>2</td>{_film('Film')}</tr>")
     assert before[0]["source_fingerprint"] != moved[0]["source_fingerprint"]
+
+
+def test_a_reference_shared_by_two_films_keeps_both_and_their_dates():
+    shared = _film('One').replace("<td>[1]</td>", "<td rowspan='3'>[1]</td>")
+    without_ref = lambda title: _film(title).replace("<td>[1]</td>", "")
+    rows = _rows(
+        f"<tr><td rowspan='4'>JAN</td><td rowspan='2'>8</td>{shared}</tr>"
+        f"<tr>{without_ref('Two')}</tr>"
+        f"<tr><td>15</td>{without_ref('Three')}</tr>"
+        f"<tr><td>22</td>{_film('Four')}</tr>")
+    assert [(r["title"], r["release_date"]) for r in rows] == [
+        ("One", "2027-01-08"), ("Two", "2027-01-08"), ("Three", "2027-01-15"), ("Four", "2027-01-22")]
+
+
+def test_a_wrong_rowspan_does_not_shift_the_columns():
+    rows = _rows(
+        f"<tr><td rowspan='5'>JAN</td><td rowspan='1'>8</td>{_film('One')}</tr>"
+        f"<tr>{_film('Two')}</tr>"
+        f"<tr><td>FEB</td><td>3</td>{_film('Three')}</tr>")
+    assert [(r["title"], r["release_date"]) for r in rows] == [
+        ("One", "2027-01-08"), ("Two", "2027-01-08"), ("Three", "2027-02-03")]
+
+
+def test_reading_nothing_at_all_is_a_failure(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "fixture")
+    monkeypatch.setattr(sys, "argv", ["sync"])
+    monkeypatch.setattr(w, "collect", lambda *_: [])
+    assert w.main() == 1

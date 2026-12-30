@@ -189,7 +189,52 @@ def test_a_failed_owner_alert_fails_the_run_and_is_not_called_already_notified(r
                         lambda matches, conn, _telegram, email, failures: real(matches, conn, refuse, email, failures))
     code, _, _ = run_main(db)
     assert code == 1
-    assert "already notified" not in capsys.readouterr().out
+    out = capsys.readouterr()
+    assert "already notified" not in out.out
+    assert "movie/1" not in out.err  # The log is public.
+
+
+@pytest.mark.parametrize("refused, code", [({"a@example.com", "b@example.com"}, 1), ({"a@example.com"}, 0)])
+def test_the_run_fails_when_no_account_could_be_emailed(run_main, monkeypatch, capsys, refused, code):
+    db = Database(watchlist=[(7, "a@example.com", "Ada", 1, "movie"), (8, "b@example.com", "Bea", 1, "movie")])
+    real = rb.send_user_watchlist_alerts
+
+    def deliver(address, *_):
+        if address in refused:
+            raise RuntimeError("rejected")
+
+    monkeypatch.setattr(rb, "send_user_watchlist_alerts", lambda users, conn, _send, failures: real(users, conn, deliver, failures))
+    env = {"SMTP_HOST": "smtp.example.com", "SMTP_USERNAME": "bot@example.com", "SMTP_PASSWORD": "x"}
+    assert run_main(db, env=env)[0] == code
+    out = capsys.readouterr()
+    assert f"{len(refused)} failed" in out.out
+    assert "@example.com" not in out.out + out.err
+
+
+@pytest.mark.parametrize("step", ["find_watchlist_matches", "find_watchlist_matches_by_user"])
+def test_an_alert_step_that_breaks_fails_the_run(run_main, monkeypatch, step):
+    def broken(*_):
+        raise RuntimeError("query failed")
+
+    monkeypatch.setattr(rb, step, broken)
+    env = {"SMTP_HOST": "smtp.example.com", "SMTP_USERNAME": "bot@example.com", "SMTP_PASSWORD": "x"}
+    assert run_main(watching(1), env=env)[0] == 1
+
+
+def test_the_mail_server_must_prove_who_it_is(monkeypatch):
+    seen = {}
+
+    class Server:
+        def __init__(self, *_args, **_kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *_exc): return False
+        def starttls(self, context=None): seen["context"] = context
+        def login(self, *_args): pass
+        def send_message(self, _message): pass
+
+    monkeypatch.setattr(rb.smtplib, "SMTP", Server)
+    rb.send_email_message("host", 587, "user", "password", "a@example.com", "b@example.com", "Subject", "text", "<p>text</p>")
+    assert seen["context"].check_hostname and seen["context"].verify_mode == rb.ssl.CERT_REQUIRED
 
 
 def test_telegram_alert_escapes_the_title(run_main):

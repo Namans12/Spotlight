@@ -140,3 +140,38 @@ def test_language_section_applies_the_popularity_limit(monkeypatch):
     monkeypatch.setattr(rb, "fetch_ott_movies", lambda *_a, **_k: items)
     assert 99 in {i.tmdb_id for i in rb.fetch_language_ott(None, "ta", "2026-08-14", "2026-08-20")}
     assert 99 in {i.tmdb_id for i in rb.fetch_popular_ott(None, ["hi"], "2026-08-14", "2026-08-20", 0.5)}
+
+
+class Discover:
+    """Answers both pools with the same list; every film is out on Netflix."""
+    region = "IN"
+
+    def __init__(self, raws): self.raws = raws
+    def discover(self, *_args, **_kwargs): return self.raws
+
+    def details_or_empty(self, *_args):
+        return {"release_dates": {"results": [{"iso_3166_1": "IN", "release_dates": [{"type": 4, "release_date": "2026-08-15T00:00:00Z"}]}]},
+                "watch/providers": {"results": {"IN": {"flatrate": [{"provider_name": "Netflix"}]}}}}
+
+
+def film(movie_id, language, popularity, title=None):
+    return {"id": movie_id, "title": title or f"Film {movie_id}", "original_language": language, "popularity": popularity}
+
+
+def popular(raws):
+    return {item.tmdb_id for item in rb.fetch_popular_ott(Discover(raws), ["hi", "en"], "2026-08-14", "2026-08-20", 25)}
+
+
+def test_other_languages_are_not_crowded_out_by_hindi_and_english():
+    crowd = [film(i, "en", 500 - i) for i in range(30)]
+    assert popular(crowd + [film(100, "ta", 9)]) == {100}
+
+
+def test_indian_films_have_their_own_popularity_bar():
+    indian = [film(i, "ta", 3 + i / 10) for i in range(8)]
+    foreign = [film(20 + i, "ko", 10 + i / 10) for i in range(8)]
+    assert popular(indian + foreign) == set(range(8))
+
+
+def test_blocked_and_spam_titles_never_reach_the_digest():
+    assert popular([film(1, "ta", 9), film(2, "ta", 9, "Example Refund Support Number")]) == {1}

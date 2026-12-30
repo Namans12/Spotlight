@@ -138,12 +138,52 @@ def month_number(text: str) -> int | None:
     return next((number for name, number in MONTHS.items() if name.startswith(letters)), None)
 
 
+# Month, day, title, director, cast, production, reference.
+COLUMNS = 7
+
+
+def _span(cell: Any, name: str) -> int:
+    raw = str(cell.get(name) or "1")
+    return max(1, int(raw)) if raw.isdigit() else 1
+
+
+def grid_rows(table: Any) -> list[tuple[list[Any], list[Any]]]:
+    """(own cells, every cell in the row's columns) for each row, the second
+    including the ones that reach down from rows above through rowspan."""
+    reaching: dict[int, tuple[Any, int]] = {}  # column -> (cell, rows still to cover)
+    out = []
+    for tr in table.find_all("tr"):
+        own = tr.find_all(["td", "th"])
+        full: list[Any] = []
+        below: dict[int, tuple[Any, int]] = {}
+        waiting = list(own)
+        while waiting or len(full) in reaching:
+            column = len(full)
+            if column in reaching:
+                cell, left = reaching[column]
+                width = 1
+            else:
+                cell = waiting.pop(0)
+                left, width = _span(cell, "rowspan"), _span(cell, "colspan")
+            for offset in range(width):
+                if left > 1:
+                    below[column + offset] = (cell, left - 1)
+                full.append(cell)
+        reaching = below
+        out.append((own, full))
+    return out
+
+
 def parse_table(table: Any, source_url: str) -> list[dict[str, Any]]:
     """Walk a release-schedule table's rows, carrying the month/day forward
     across the rowspan cells that mark a new month or day only once per
     group. Row shape is positional (Title, Director, Cast, Production,
     Ref) rather than matched by header text — verified identical across
-    every language's page bar minor header-label wording differences."""
+    every language's page bar minor header-label wording differences.
+
+    A reference shared by two films is one cell across both rows, so a row is
+    read with the cells reaching into it. When those do not add up to a whole
+    row, a rowspan on the page is wrong and only the row's own cells count."""
     rows: list[dict[str, Any]] = []
     month_num: int | None = None
     day_num: int | None = None
@@ -153,12 +193,12 @@ def parse_table(table: Any, source_url: str) -> list[dict[str, Any]]:
     for marker in table.find_all("sup", class_="reference"):
         marker.decompose()
 
-    for tr in table.find_all("tr")[1:]:
-        if not tr.find("td"):
+    # Pages differ on whether month and day are <td> or <th>. Both count,
+    # or a row that opens a new date reads as one more film on the old one.
+    for own, full in grid_rows(table)[1:]:
+        if not any(cell.name == "td" for cell in own):
             continue
-        # Pages differ on whether month and day are <td> or <th>. Both count,
-        # or a row that opens a new date reads as one more film on the old one.
-        cells = tr.find_all(["td", "th"])
+        cells = full if len(full) == COLUMNS else own
         # 7 cells: this row opens a new month (and day); 6: a new day within
         # the same month; 5: another title on the same day as the row above.
         leading = len(cells) - 5
@@ -264,6 +304,9 @@ def main() -> int:
     rows = collect(session, languages, years)
     in_horizon = [r for r in rows if today.isoformat() <= r["release_date"] <= cutoff]
     print(f"\n{len(rows)} distinct films found, {len(in_horizon)} within {args.horizon_days} days")
+    if not rows:
+        print("No film could be read from any page: Wikipedia is unreachable or its tables have changed.", file=sys.stderr)
+        return 1
 
     if args.dry_run:
         for row in sorted(in_horizon, key=lambda r: r["release_date"])[:30]:

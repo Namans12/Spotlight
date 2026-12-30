@@ -116,3 +116,32 @@ def test_sorted_parts_puts_undated_entries_last():
     ]
 
     assert [p["id"] for p in srt.sorted_parts({"parts": unordered})] == [1, 2, 3]
+
+
+def test_the_public_log_names_nothing_people_saved(monkeypatch, capsys):
+    """The films looked up are the ones in people's watchlists."""
+    class Conn:
+        def __enter__(self): return self
+        def __exit__(self, *_exc): return False
+        def cursor(self): return self
+        def commit(self): pass
+
+    monkeypatch.setenv("DATABASE_URL", "fixture")
+    monkeypatch.setenv("TMDB_API_KEY", "fixture")
+    monkeypatch.setattr(sys, "argv", ["sync"])
+    monkeypatch.setattr(srt.psycopg, "connect", lambda *_a, **_k: Conn())
+    monkeypatch.setattr(srt, "rate_limit_gap", lambda _s: None)
+    monkeypatch.setattr(srt, "get_working_set", lambda *_: [(1, "movie", "Saved Film"), (2, "movie", "Saved Unreachable")])
+
+    def detail(_session, _key, tmdb_id):
+        if tmdb_id == 2:
+            raise srt.TmdbUnavailable("/movie/2: HTTP 500")
+        return {"belongs_to_collection": {"id": 77, "name": "Saved Collection"}}
+
+    monkeypatch.setattr(srt, "fetch_movie_detail", detail)
+    monkeypatch.setattr(srt, "fetch_collection", lambda *_: {"parts": [part("Saved Film", "2020-01-01", 1), part("Saved Sequel", "2021-01-01", 3)]})
+    monkeypatch.setattr(srt, "upsert_edge", lambda *_: "inserted")
+    assert srt.main() == 0
+    log = "".join(capsys.readouterr())
+    assert "2 inserted" in log and "1 lookup(s) failed" in log
+    assert "Saved" not in log and "/movie/" not in log
