@@ -266,8 +266,8 @@ def main() -> int:
         with conn.cursor() as cur:
             for entry in entries:
                 process_entry(cur, session, tmdb_key, entry, stats, args.dry_run)
-        if not args.dry_run:
-            conn.commit()
+                if not args.dry_run:
+                    conn.commit()  # The site writes these rows too: do not hold them locked.
 
     print(
         f"\n{stats.inserted} inserted, {stats.updated} updated, "

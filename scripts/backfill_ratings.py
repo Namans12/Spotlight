@@ -344,7 +344,9 @@ def main() -> int:
     unresolved = 0
     failed = 0
 
-    with psycopg.connect(dsn) as conn:
+    # Each row is saved as it is fetched. One transaction for the whole run would
+    # lock them all until the end, and the site writes these same rows.
+    with psycopg.connect(dsn, autocommit=True) as conn:
         with conn.cursor() as cur:
             cur.execute(CANDIDATE_SQL, (args.ttl_days, args.max_calls))
             candidates = cur.fetchall()
@@ -399,8 +401,6 @@ def main() -> int:
                     with_ratings += 1
 
                 time.sleep(REQUEST_GAP_SECONDS)
-
-        conn.commit()
 
     verb = "would spend" if args.dry_run else "spent"
     print(
