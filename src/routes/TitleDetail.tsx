@@ -1,5 +1,4 @@
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchTitleDetail, titleDetailToMovie } from '@/lib/tmdbDetail';
 import { useAuth } from '@/hooks/useAuth';
@@ -42,7 +41,6 @@ import {
   ListOrdered,
   Popcorn,
   ChevronRight,
-  ChevronDown,
   Layers,
 } from 'lucide-react';
 
@@ -64,11 +62,6 @@ export default function TitleDetail() {
   const { isAuthenticated } = useAuth();
   const signInState = useSignInState();
   const wl = useWatchlistContext();
-  // Visible by default — every other surface (Home, Browse, Search) shows its
-  // recommendation rows without an extra click, so hiding this one behind a
-  // toggle read as broken rather than collapsed. The toggle still exists for
-  // anyone who'd rather close it.
-  const [showRecommendations, setShowRecommendations] = useState(true);
 
   // Depth 1 is all this page needs: it only asks "is there anything to go and
   // look at". The connections view does the real walk at MAX_DEPTH.
@@ -371,39 +364,18 @@ export default function TitleDetail() {
         </a>
       </div>
 
-      {/* Two doors, deliberately unequal. "What does this assume I've seen" is
-          a sharper question than "what else might I like", so relations get a
-          screen of their own while recommendations stay folded away here. Both
-          self-hide when there's nothing behind them. */}
-      {(showConnections || recommendations.length > 0) && (
-        <div className="px-1 pt-1 flex flex-wrap gap-2">
-          {showConnections && (
-            <Link
-              to={`/title/${mediaType}/${tmdbId}/connections`}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-secondary text-secondary-foreground text-xs font-semibold hover:bg-card-hover active:scale-95 transition-all"
-            >
-              <span className="text-accent">{isChain ? <ListOrdered size={16} /> : <Popcorn size={16} />}</span>
-              {isChain ? 'Watch order' : 'Can Watch'}
-              <ChevronRight size={14} className="text-muted-foreground" />
-            </Link>
-          )}
-          {recommendations.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowRecommendations((open) => !open)}
-              aria-expanded={showRecommendations}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-secondary text-secondary-foreground text-xs font-medium hover:bg-card-hover active:scale-95 transition-all"
-            >
-              <span className="text-accent">
-                <Sparkles size={16} />
-              </span>
-              You may also like
-              <ChevronDown
-                size={14}
-                className={`text-muted-foreground transition-transform duration-200 ${showRecommendations ? 'rotate-180' : ''}`}
-              />
-            </button>
-          )}
+      {/* "What does this assume I've seen" gets a screen of its own; the button
+          is absent when there is nothing behind it. */}
+      {showConnections && (
+        <div className="px-1 pt-1">
+          <Link
+            to={`/title/${mediaType}/${tmdbId}/connections`}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-secondary text-secondary-foreground text-xs font-semibold hover:bg-card-hover active:scale-95 transition-all"
+          >
+            <span className="text-accent">{isChain ? <ListOrdered size={16} /> : <Popcorn size={16} />}</span>
+            {isChain ? 'Watch order' : 'Can Watch'}
+            <ChevronRight size={14} className="text-muted-foreground" />
+          </Link>
         </div>
       )}
 
@@ -426,7 +398,7 @@ export default function TitleDetail() {
 
       {credits && <CastRow cast={credits.cast} director={credits.directors[0] ?? null} />}
 
-      {showRecommendations && recommendations.length > 0 && (
+      {recommendations.length > 0 && (
         <div className="px-1">
           <PosterRow
             title="You may also like"

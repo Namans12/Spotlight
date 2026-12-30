@@ -9,6 +9,7 @@ export default function CustomLists() {
       lists={wl.customLists}
       listItems={wl.customListItems}
       onCreate={wl.createList}
+      onRename={wl.renameList}
       onDelete={wl.deleteList}
       onRemoveItem={wl.removeFromCustomList}
     />

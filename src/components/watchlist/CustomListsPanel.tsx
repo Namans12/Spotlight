@@ -5,19 +5,24 @@ import { ReleaseCard } from '@/components/release/ReleaseCard';
 import { fromMovie } from '@/types/digest';
 import { useSeasons } from '@/hooks/useSeasons';
 import { useProviders } from '@/hooks/useProviders';
-import { Plus, Trash2, ChevronDown, FolderOpen, Sparkles } from 'lucide-react';
+import { Plus, Pencil, Trash2, ChevronDown, FolderOpen, Sparkles } from 'lucide-react';
 
 interface CustomListsPanelProps {
   lists: CustomList[];
   listItems: Record<number, WatchlistItem[]>;
   onCreate: (name: string) => void;
+  /** Resolves to whether it worked. */
+  onRename: (id: number, name: string) => Promise<boolean>;
   onDelete: (id: number) => void;
   onRemoveItem: (listId: number, dbId: number) => void;
 }
 
-export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemoveItem }: CustomListsPanelProps) {
+export function CustomListsPanel({ lists, listItems, onCreate, onRename, onDelete, onRemoveItem }: CustomListsPanelProps) {
   const [newName, setNewName] = useState('');
   const [openListId, setOpenListId] = useState<number | null>(null);
+  const [renaming, setRenaming] = useState<CustomList | null>(null);
+  const [rename, setRename] = useState('');
+  const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<CustomList | null>(null);
   const deletingCount = deleting ? (listItems[deleting.id] ?? []).length : 0;
   // One batch across every list's items, not one per list — see useRatings'
@@ -30,6 +35,20 @@ export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemov
     if (!newName.trim()) return;
     onCreate(newName.trim());
     setNewName('');
+  };
+
+  const handleRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = rename.trim();
+    if (!renaming || !name || saving) return;
+    if (name !== renaming.name) {
+      setSaving(true);
+      const saved = await onRename(renaming.id, name);
+      setSaving(false);
+      // Left open on failure, so what was typed is still there to try again.
+      if (!saved) return;
+    }
+    setRenaming(null);
   };
 
   return (
@@ -73,6 +92,17 @@ export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemov
                   <span className="font-medium text-sm text-foreground leading-none">{list.name}</span>
                   <span className="inline-flex min-w-5 items-center justify-center text-[10px] text-muted-foreground bg-secondary px-1.5 py-0.5 rounded-md font-semibold leading-none">{items.length}</span>
                 </button>
+                <button
+                  type="button"
+                  aria-label={`Rename list ${list.name}`}
+                  onClick={() => {
+                    setRename(list.name);
+                    setRenaming(list);
+                  }}
+                  className="-my-2 inline-flex size-10 shrink-0 items-center justify-center sm:size-control hover:bg-secondary rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <Pencil size={16} className="shrink-0" />
+                </button>
                 <button type="button" aria-label={`Delete list ${list.name}`} onClick={() => setDeleting(list)} className="-my-2 inline-flex size-10 shrink-0 items-center justify-center sm:size-control hover:bg-danger/10 rounded-lg text-muted-foreground hover:text-danger transition-colors">
                   <Trash2 size={16} className="shrink-0" />
                 </button>
@@ -99,6 +129,37 @@ export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemov
           );
         })}
       </div>
+
+      <Dialog open={renaming !== null} onOpenChange={(open) => !open && !saving && setRenaming(null)}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>Rename list</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleRename}>
+            <input
+              type="text"
+              aria-label="New name"
+              value={rename}
+              onChange={(e) => setRename(e.target.value)}
+              onFocus={(e) => e.target.select()}
+              maxLength={200}
+              className="w-full px-3.5 py-2.5 bg-secondary border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-accent/40 text-sm"
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <DialogClose type="button" className="rounded-lg bg-secondary px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-card-hover">
+                Cancel
+              </DialogClose>
+              <button
+                type="submit"
+                disabled={saving || !rename.trim()}
+                className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground hover:brightness-110 disabled:opacity-50"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <DialogContent>

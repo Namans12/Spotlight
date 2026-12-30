@@ -2,6 +2,7 @@ import type { ProviderOffer, AvailabilityType } from "../shared/types/availabili
 import { normalizePlatform, normalizePlatforms } from "../shared/platforms.js";
 import { sortByRelease, type CollectionPart } from "../shared/collectionShapes.js";
 import type { CandidateBucket } from "./recommendations.js";
+import { isWithheld } from "./calendarGuard.js";
 import { parseId, RequestError } from "./http.js";
 
 const TMDB_BASE_URL = "https://api.themoviedb.org/3";
@@ -140,6 +141,14 @@ function settledScore(score: unknown, votes: unknown): number {
   return typeof score === "number" && !(typeof votes === "number" && votes < MIN_VOTES) ? score : 0;
 }
 
+/** The calendar's blocking rules, for listings that come straight from TMDB.
+ *  A title enough people have rated is a real one, however odd its name, so
+ *  only the block by id applies to it. */
+function isHidden(r: TmdbResultRow, mediaType = r.media_type, established = false): boolean {
+  const rated = typeof r.vote_count === "number" && r.vote_count >= MIN_VOTES;
+  return isWithheld(rated ? null : r.title || r.name || null, mediaType ?? null, r.id, established);
+}
+
 function mapResult(r: TmdbResultRow, mediaType?: string): TmdbMovieResult {
   return {
     id: r.id,
@@ -169,7 +178,7 @@ export async function tmdbSearchMulti(query: string): Promise<TmdbMovieResult[]>
   if (!res.ok) throw new Error(`TMDB search failed: ${res.status}`);
   const data = await res.json();
   return (data.results ?? [])
-    .filter((r: TmdbResultRow) => r.media_type === "movie" || r.media_type === "tv")
+    .filter((r: TmdbResultRow) => (r.media_type === "movie" || r.media_type === "tv") && !isHidden(r))
     .slice(0, 20)
     .map((r: TmdbResultRow) => mapResult(r));
 }
@@ -180,7 +189,7 @@ export async function tmdbTrending(): Promise<TmdbMovieResult[]> {
   if (!res.ok) throw new Error(`TMDB trending failed: ${res.status}`);
   const data = await res.json();
   return (data.results ?? [])
-    .filter((r: TmdbResultRow) => r.media_type === "movie" || r.media_type === "tv")
+    .filter((r: TmdbResultRow) => (r.media_type === "movie" || r.media_type === "tv") && !isHidden(r))
     .slice(0, 20)
     .map((r: TmdbResultRow) => mapResult(r));
 }
@@ -190,7 +199,10 @@ export async function tmdbPopularMovies(): Promise<TmdbMovieResult[]> {
   const res = await fetchWithRetry(url);
   if (!res.ok) throw new Error(`TMDB popular movies failed: ${res.status}`);
   const data = await res.json();
-  return (data.results ?? []).slice(0, 10).map((r: TmdbResultRow) => mapResult(r, "movie"));
+  return (data.results ?? [])
+    .filter((r: TmdbResultRow) => !isHidden(r, "movie"))
+    .slice(0, 10)
+    .map((r: TmdbResultRow) => mapResult(r, "movie"));
 }
 
 export async function tmdbPopularTV(): Promise<TmdbMovieResult[]> {
@@ -198,7 +210,10 @@ export async function tmdbPopularTV(): Promise<TmdbMovieResult[]> {
   const res = await fetchWithRetry(url);
   if (!res.ok) throw new Error(`TMDB popular TV failed: ${res.status}`);
   const data = await res.json();
-  return (data.results ?? []).slice(0, 10).map((r: TmdbResultRow) => mapResult(r, "tv"));
+  return (data.results ?? [])
+    .filter((r: TmdbResultRow) => !isHidden(r, "tv"))
+    .slice(0, 10)
+    .map((r: TmdbResultRow) => mapResult(r, "tv"));
 }
 
 /** Throws unless TMDB answered. A 404 is TMDB saying the id does not exist, so
@@ -214,7 +229,7 @@ async function tmdbList(path: string, mediaType?: "movie" | "tv", deadline?: num
   assertFound(res, "request");
   const data = await res.json();
   return (data.results ?? [])
-    .filter((r: TmdbResultRow) => mediaType || r.media_type === "movie" || r.media_type === "tv")
+    .filter((r: TmdbResultRow) => (mediaType || r.media_type === "movie" || r.media_type === "tv") && !isHidden(r, mediaType))
     .slice(0, 20)
     .map((r: TmdbResultRow) => mapResult(r, mediaType));
 }
@@ -326,7 +341,7 @@ export async function tmdbCollectionParts(
   const collection = await collectionRes.json();
 
   const parts: CollectionPart[] = (collection?.parts ?? [])
-    .filter((p: TmdbResultRow) => typeof p?.id === "number")
+    .filter((p: TmdbResultRow) => typeof p?.id === "number" && !isHidden(p, "movie"))
     .map((p: TmdbResultRow) => ({
       id: p.id,
       title: p.title || "Untitled",
@@ -471,7 +486,7 @@ export async function tmdbPerson(id: number): Promise<PersonResult> {
     const mediaType = c.media_type === "tv" ? "tv" : "movie";
     const key = `${mediaType}:${c.id}`;
     if (byKey.has(key)) continue;
-    if (typeof c.id !== "number") continue;
+    if (typeof c.id !== "number" || isHidden(c, mediaType)) continue;
     if (isAppearanceNotARole(c, mediaType)) continue;
     byKey.set(key, {
       id: c.id,
@@ -787,6 +802,7 @@ export async function tmdbDetail(mediaType: "movie" | "tv", id: number, region =
   const res = await fetchWithRetry(url);
   assertFound(res, "detail");
   const r = await res.json();
+  if (isHidden(r, mediaType, Boolean(r.imdb_id && r.production_companies?.length))) throw new RequestError(404, "not found");
 
   const providers = resolveProviders(r, region);
 
@@ -1069,7 +1085,7 @@ async function collectionSiblings(
   assertFound(res, "collection");
   const data = await res.json();
   return (data.parts ?? [])
-    .filter((p: TmdbRow) => typeof p?.id === "number" && p.id !== excludeId)
+    .filter((p: TmdbRow) => typeof p?.id === "number" && p.id !== excludeId && !isHidden(p, "movie"))
     .map((p: TmdbRow) => mapResult(p, "movie"))
     .slice(0, 12);
 }
@@ -1106,7 +1122,7 @@ async function tmdbPersonCredits(
   const rows = [...(data.cast ?? []), ...(data.crew ?? [])];
   const byId = new Map<number, TmdbRow>();
   for (const row of rows) {
-    if (typeof row?.id !== "number") continue;
+    if (typeof row?.id !== "number" || isHidden(row, mediaType)) continue;
     // episode_count is absent on movie credits and on some TV crew rows;
     // only exclude when TMDB actually says the run was short.
     if (mediaType === "tv" && typeof row.episode_count === "number" && row.episode_count < MIN_TV_EPISODES) {

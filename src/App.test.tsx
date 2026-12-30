@@ -42,11 +42,9 @@ it('opens each title fresh, at the top, with the same shell around it', async ()
   render(<App />);
   await screen.findByRole('heading', { name: 'Film 1' }, { timeout: 5000 });
   const shell = screen.getByRole('main');
-  const suggested = await screen.findByRole('link', { name: 'Film 2' });
-
-  // Hide the row here; the next title must not inherit that.
-  await user.click(screen.getByRole('button', { name: /You may also like/ }));
-  expect(suggested).not.toBeInTheDocument();
+  await screen.findByRole('link', { name: 'Film 2' });
+  expect(screen.getByRole('heading', { name: 'You may also like' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /You may also like/ })).not.toBeInTheDocument();
   act(() => {
     window.history.pushState(null, '', '/title/movie/5');
     window.dispatchEvent(new PopStateEvent('popstate'));
