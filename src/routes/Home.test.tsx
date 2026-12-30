@@ -232,3 +232,32 @@ describe('Home new shows and seasons', () => {
     expect(screen.queryByText('New shows & seasons')).not.toBeInTheDocument();
   });
 });
+
+describe('Home while the shows are on their way', () => {
+  it('waits for them before saying there is nothing', async () => {
+    vi.mocked(fetchDigest).mockResolvedValue(digest([]));
+    let arrive!: () => void;
+    vi.mocked(fetchCalendarMonth).mockReturnValue(new Promise((resolve) => { arrive = () => resolve({ month: '2026-08', entries: [] }); }));
+    renderHome();
+    expect(await screen.findByRole('status', { name: 'Loading new shows' })).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing found/)).not.toBeInTheDocument();
+    arrive();
+    expect(await screen.findByText('Nothing found for this window yet.')).toBeInTheDocument();
+  });
+
+  it('offers another try when they cannot be loaded', async () => {
+    vi.mocked(fetchDigest).mockResolvedValue(digest([]));
+    vi.mocked(fetchCalendarMonth).mockRejectedValue(new Error('down'));
+    renderHome();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the new shows');
+    vi.mocked(fetchCalendarMonth).mockImplementation(async (month) => ({ month, entries: [] }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Nothing found for this window yet.')).toBeInTheDocument();
+  });
+
+  it('blames the filters when it is the filters', async () => {
+    vi.mocked(fetchDigest).mockResolvedValue(digest([release({})]));
+    renderHome(['/?section=english']);
+    expect(await screen.findByText('Nothing matches these filters.')).toBeInTheDocument();
+  });
+});

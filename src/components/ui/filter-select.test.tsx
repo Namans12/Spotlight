@@ -7,6 +7,24 @@ import { FilterSelect } from "./filter-select";
  * stored value (an ISO code) and the displayed label ("Hindi") diverge, and
  * every surface — trigger, option rows, and search — has to agree on which
  * is which, or the filter either shows the wrong thing or stops matching. */
+describe("FilterSelect for the keyboard", () => {
+  it("keeps focus on the control after clearing it", async () => {
+    const user = userEvent.setup();
+    render(<FilterSelect label="Language" allLabel="All languages" value="hi" onChange={() => {}} options={["hi", "ta"]} />);
+    await user.click(screen.getByRole("button", { name: "Clear language filter" }));
+    expect(screen.getByRole("button", { name: "hi" })).toHaveFocus();
+  });
+
+  it("says which options are chosen", async () => {
+    const user = userEvent.setup();
+    render(<FilterSelect multiple label="Language" allLabel="All languages" value={["hi"]} onChange={() => {}} options={["hi", "ta"]} />);
+    await user.click(screen.getByRole("button", { name: "hi" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "hi" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByRole("button", { name: "ta" })).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
 describe("FilterSelect getLabel", () => {
   const codeToName: Record<string, string> = { hi: "Hindi", ta: "Tamil", en: "English" };
   const getLabel = (code: string) => codeToName[code] ?? code;

@@ -163,10 +163,10 @@ describe('the sidebar', () => {
 describe('the top bar', () => {
   it('offers Movies/Shows only where it changes something', () => {
     const view = renderApp('/browse');
-    expect(screen.getAllByRole('tablist', { name: 'Media type' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('group', { name: 'Media type' }).length).toBeGreaterThan(0);
     view.unmount();
     renderApp('/list/watchlist');
-    expect(screen.queryByRole('tablist', { name: 'Media type' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Media type' })).not.toBeInTheDocument();
   });
 
   it('closes the account menu on Escape and hands focus back', async () => {

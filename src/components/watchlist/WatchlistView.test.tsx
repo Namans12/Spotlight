@@ -95,6 +95,14 @@ describe('what can I watch right now', () => {
     expect(screen.getByText('1 of 3')).toBeInTheDocument();
   });
 
+  it('shows no drag handles on a filtered list, where dragging does nothing', async () => {
+    const user = userEvent.setup();
+    renderView();
+    expect(screen.getAllByRole('button', { name: /^Reorder / })).toHaveLength(3);
+    await user.click(await screen.findByRole('button', { name: 'JioHotstar' }));
+    expect(screen.queryByRole('button', { name: /^Reorder / })).not.toBeInTheDocument();
+  });
+
   it('filters by how long you have', async () => {
     const user = userEvent.setup();
     renderView();

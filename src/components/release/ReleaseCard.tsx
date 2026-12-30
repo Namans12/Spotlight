@@ -4,6 +4,7 @@ import type { ReleaseItem } from "@/types/digest";
 import { Eye, Clock, Plus, Star, ImageOff, X } from "lucide-react";
 import { ActionButton, type SaveHandler } from "@/components/watchlist/ActionButton";
 import { ReleaseEvidence } from "./ReleaseEvidence";
+import { listOffers } from "@/lib/pickScore";
 import { tmdbPoster } from "@/lib/tmdbImage";
 import { mediaLabel } from "@/lib/format";
 import { MetaLine } from "@/components/ui/meta-line";
@@ -86,7 +87,7 @@ export function ReleaseCard({
         </div>
         {providerLabel && <p className="text-[11px] text-accent font-medium">{providerLabel}</p>}
         {offers !== undefined && <p className="text-[11px] text-muted-foreground">{offers?.length
-          ? offers.map(offer => `${offer.provider} (${offer.type === 'ads' ? 'with ads' : offer.type})`).join(' · ')
+          ? listOffers(offers)
           : 'Availability unknown'}</p>}
         {!compact && item.overview && (
           <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2 leading-relaxed">{item.overview}</p>
@@ -133,7 +134,7 @@ export function ReleaseCard({
             {onRemove && (
               <button
                 onClick={onRemove}
-                className="inline-flex items-center justify-center gap-1.5 px-2 h-10 sm:px-2.5 sm:h-control rounded-lg bg-danger/10 text-danger text-[11px] font-medium leading-none hover:bg-danger/20 active:scale-95 transition-all"
+                className="inline-flex items-center justify-center gap-1.5 px-2 h-10 sm:px-2.5 sm:h-control rounded-lg bg-danger/10 text-danger text-[11px] font-medium leading-none hover:bg-danger/15 active:scale-95 transition-all"
               >
                 <X size={16} className="shrink-0" /> Remove
               </button>

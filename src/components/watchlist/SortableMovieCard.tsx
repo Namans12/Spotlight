@@ -10,6 +10,8 @@ import type { SaveHandler } from './ActionButton';
 interface SortableMovieCardProps {
   item: WatchlistItem;
   index: number;
+  /** Off while a filter hides part of the list, when dragging does nothing. */
+  reorderable?: boolean;
   onMarkWatched: SaveHandler;
   onRemove: () => void;
   onAddToWatchLater?: SaveHandler;
@@ -20,7 +22,7 @@ interface SortableMovieCardProps {
   offers?: ProviderOffer[] | null;
 }
 
-export function SortableMovieCard({ item, index, onMarkWatched, onRemove, onAddToWatchLater, onAddToList, seasons, providers, offers }: SortableMovieCardProps) {
+export function SortableMovieCard({ item, index, reorderable = true, onMarkWatched, onRemove, onAddToWatchLater, onAddToList, seasons, providers, offers }: SortableMovieCardProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.dbId });
 
   const style = {
@@ -43,7 +45,7 @@ export function SortableMovieCard({ item, index, onMarkWatched, onRemove, onAddT
         onAddToWatchLater={onAddToWatchLater}
         onAddToList={onAddToList}
         compact
-        dragHandle={
+        dragHandle={reorderable && (
           <button
             {...attributes}
             {...listeners}
@@ -53,7 +55,7 @@ export function SortableMovieCard({ item, index, onMarkWatched, onRemove, onAddT
           >
             <GripVertical size={16} aria-hidden />
           </button>
-        }
+        )}
       />
     </div>
   );

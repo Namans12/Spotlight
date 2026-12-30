@@ -478,6 +478,10 @@ export async function registerSpotlightTools(queryClient: QueryClient, signal: A
           if (state[target].some(isThis)) {
             return { ok: true, alreadyOnList: true, message: `${movie.title} is already on that list.` };
           }
+          const filed = state.customLists.find((list) => state.customListItems[list.id]?.some(isThis));
+          if (filed) {
+            return { ok: false, alreadyOnList: true, message: `${movie.title} is already in the list "${filed.name}", so it was left there.` };
+          }
           await watchlistApi.addWatchlistItem(movieToBody(movie, target));
         } catch (err) {
           return { ok: false, message: err instanceof Error ? err.message : 'Could not add that title.' };

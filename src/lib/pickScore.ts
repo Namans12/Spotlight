@@ -183,8 +183,31 @@ export function availabilityTier(offers: ProviderOffer[] | undefined, payingIsFi
   return payingIsFine || offers.some((offer) => offer.type !== 'rent' && offer.type !== 'buy') ? 0 : 1;
 }
 
+/** Each service once: what it streams on, then what it can only be rented or bought on. */
+function offersByService(offers: ProviderOffer[]): { streams: string[]; pays: string[] } {
+  const types = new Map<string, Set<string>>();
+  for (const { provider, type } of offers) types.set(provider, (types.get(provider) ?? new Set()).add(type));
+  const streams: string[] = [];
+  const pays: string[] = [];
+  for (const [provider, kinds] of types) {
+    if (kinds.has('subscription')) streams.push(provider);
+    else if (kinds.has('free')) streams.push(`${provider} (free)`);
+    else if (kinds.has('ads')) streams.push(`${provider} (free with ads)`);
+    else pays.push(`${provider} (${['rent', 'buy'].filter((kind) => kinds.has(kind)).join(' or ')})`);
+  }
+  return { streams, pays };
+}
+
+/** Every service, streaming first: "Netflix · Apple TV (rent or buy)". */
+export function listOffers(offers: ProviderOffer[]): string {
+  const { streams, pays } = offersByService(offers);
+  return [...streams, ...pays].join(' · ');
+}
+
+/** One line for a pick. What costs extra is only worth its room when nothing streams. */
 export function describeOffers(offers: ProviderOffer[]): string {
-  return [...new Set(offers.map((offer) => `${offer.provider} (${offer.type === 'ads' ? 'with ads' : offer.type})`))].join(' · ');
+  const { streams, pays } = offersByService(offers);
+  return `In India on ${(streams.length ? streams : pays).join(', ')}`;
 }
 
 /** Facts only, strongest first: a reason that is not true costs the whole page its credibility. */

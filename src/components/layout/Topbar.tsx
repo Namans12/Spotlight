@@ -5,6 +5,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { SpotlightLogo } from '@/components/brand/SpotlightLogo';
 import { useAuth } from '@/hooks/useAuth';
 import { useMediaScope, type MediaScope } from '@/hooks/useMediaScope';
+import { useSignInState } from '@/hooks/useSignInState';
 import { useSidebar } from './sidebar-context';
 import { cn } from '@/lib/utils';
 import { Menu, Film, Tv, LayoutGrid, RefreshCw, LogOut, Bell } from 'lucide-react';
@@ -146,6 +147,7 @@ function UserMenu() {
 export function Topbar() {
   const { isAuthenticated } = useAuth();
   const { toggle, expanded, isMobile, mobileOpen } = useSidebar();
+  const signInState = useSignInState();
   const [scope, setScope] = useMediaScope();
   const scopeApplies = useScopeApplies();
 
@@ -185,6 +187,7 @@ export function Topbar() {
         ) : (
           <NavLink
             to="/login"
+            state={signInState}
             className="inline-flex h-control shrink-0 items-center rounded-lg bg-accent px-4 text-xs font-semibold leading-none text-accent-foreground transition-all hover:brightness-110"
           >
             Sign in

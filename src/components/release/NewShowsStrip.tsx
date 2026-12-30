@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Tv } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { ScrollStrip } from '@/components/ui/scroll-strip';
 import { PosterCard } from '@/components/release/PosterCard';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
@@ -44,5 +45,22 @@ export function NewShowsStrip({ shows }: { shows: CalendarEntryDTO[] }) {
         })}
       </ScrollStrip>
     </section>
+  );
+}
+
+/** Keeps the strip's place while it loads, so the page below does not jump. */
+export function NewShowsSkeleton() {
+  return (
+    <div role="status" aria-label="Loading new shows">
+      <Skeleton className="mb-4 h-5 w-48" />
+      <div className="flex gap-3 overflow-hidden pt-1 pb-2">
+        {Array.from({ length: 8 }, (_, i) => (
+          // The poster, then the title, two lines of facts and the buttons.
+          <div key={i} className="w-[140px] shrink-0 pb-32 sm:w-[150px]">
+            <Skeleton className="aspect-[2/3] rounded-xl" />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

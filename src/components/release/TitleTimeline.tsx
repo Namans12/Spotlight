@@ -114,7 +114,9 @@ export function TitleTimeline({ entries, onSuppress }: TitleTimelineProps) {
                 )
               )}
               <h3
-                className={`line-clamp-2 text-sm font-medium leading-tight transition-colors duration-300 ${
+                title={entry.title}
+                // The row has a fixed height, which a reason below needs its share of.
+                className={`${entry.reason ? 'line-clamp-1' : 'line-clamp-2'} text-sm font-medium leading-tight transition-colors duration-300 ${
                   reached ? 'text-foreground' : 'text-muted-foreground'
                 }`}
               >
@@ -123,7 +125,7 @@ export function TitleTimeline({ entries, onSuppress }: TitleTimelineProps) {
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 {formatReleaseDate(entry.releaseDate) || 'Release date unknown'}
               </p>
-              {entry.reason && <p className="mt-1 line-clamp-2 text-[11px] italic text-muted-foreground/80">{entry.reason}</p>}
+              {entry.reason && <p className="mt-1 line-clamp-2 text-[11px] italic text-muted-foreground">{entry.reason}</p>}
             </div>
 
             {/* Never on the current node — you cannot be a wrong prerequisite

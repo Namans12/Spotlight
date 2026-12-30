@@ -8,6 +8,7 @@ import { availabilityTier, describeOffers } from '@/lib/pickScore';
 import type { DuelCandidate } from '@/lib/duel';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { useAuth } from '@/hooks/useAuth';
+import { useSignInState } from '@/hooks/useSignInState';
 import { usePickPool } from '@/hooks/usePickPool';
 import { useDocumentMeta, siteUrl } from '@/hooks/useDocumentMeta';
 import { staticRouteMeta } from '../../shared/seo';
@@ -52,6 +53,7 @@ export default function Tonight() {
   useDocumentMeta(staticRouteMeta('/tonight', siteUrl()));
   const wl = useWatchlistContext();
   const { isAuthenticated } = useAuth();
+  const signInState = useSignInState();
   // Mood changes nightly. What you pay for and the language you watch in do not.
   const [usual, setUsual] = useStoredState<Usual>('spotlight:tonight-usual', {}, isUsual);
   const [filters, setFilters] = useState<TonightFilters>(() => ({ ...DEFAULTS, ...usual }));
@@ -116,7 +118,7 @@ export default function Tonight() {
       <header className="space-y-2">
         <h1 className="font-display text-3xl sm:text-4xl font-bold">What are we watching tonight?</h1>
         <p className="text-sm text-muted-foreground">
-          {isAuthenticated ? 'Picked from your list, what you liked, and what streams in India.' : 'Well-rated titles you can stream in India.'}
+          {isAuthenticated && !wl.isError ? 'Picked from your list, what you liked, and what streams in India.' : 'Well-rated titles you can stream in India.'}
         </p>
       </header>
 
@@ -180,6 +182,11 @@ export default function Tonight() {
         </details>
       </div>
 
+      {wl.isError && (
+        <div role="status" className="text-sm text-muted-foreground">
+          Your list could not be loaded, so you may have seen some of these. <button type="button" className="underline" onClick={() => void wl.refetch()}>Load it again</button>
+        </div>
+      )}
       {pool.sourcesFailed && (
         <div role="status" className="text-sm text-muted-foreground">
           Some titles could not be loaded, so there is less to choose from. <button type="button" className="underline" onClick={pool.retrySources}>Load them again</button>
@@ -217,7 +224,7 @@ export default function Tonight() {
               return (
                 <article key={key} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
                   <div className="flex gap-3">
-                    {poster && <img src={poster.src} alt="" className="w-20 shrink-0 self-start rounded-lg object-cover" />}
+                    {poster && <img src={poster.src} alt="" className="aspect-[2/3] w-20 shrink-0 self-start rounded-lg bg-secondary object-cover" />}
                     <div className="min-w-0">
                       <h3 className="font-semibold leading-snug">{candidate.title}</h3>
                       <MetaLine className="mt-1" parts={[mediaLabel(candidate.mediaType), candidate.releaseDate.slice(0, 4), languageName(candidate.originalLanguage)]} />
@@ -225,7 +232,7 @@ export default function Tonight() {
                   </div>
                   <ul className="space-y-1 text-xs text-muted-foreground">{reasons.map((reason) => <li key={reason}>• {reason}</li>)}</ul>
                   <p className={cn('text-xs', availabilityTier(offers, filters.includeRentBuy) === 0 ? 'text-foreground' : 'text-muted-foreground')}>
-                    {offers?.length ? `Reported in India: ${describeOffers(offers)}` : offers ? 'No India streaming listing found' : 'Availability unknown in India'}
+                    {offers?.length ? describeOffers(offers) : offers ? 'No India streaming listing found' : 'Availability unknown in India'}
                   </p>
                   <div className="mt-auto space-y-2 pt-1">
                     <div className="grid grid-cols-2 gap-2">
@@ -234,7 +241,7 @@ export default function Tonight() {
                         ? <button type="button" disabled={saved.has(key) || saving.has(key)} onClick={() => void save(candidate)} className={cn(PICK_BUTTON, 'bg-secondary text-secondary-foreground hover:bg-card-hover')}>
                             {saved.has(key) ? <Check size={16} /> : <Plus size={16} />}{saved.has(key) ? 'Saved' : saving.has(key) ? 'Saving…' : 'Save'}
                           </button>
-                        : <Link to="/login" className={cn(PICK_BUTTON, 'bg-secondary text-secondary-foreground hover:bg-card-hover')}>Sign in to save</Link>}
+                        : <Link to="/login" state={signInState} className={cn(PICK_BUTTON, 'bg-secondary text-secondary-foreground hover:bg-card-hover')}>Sign in to save</Link>}
                     </div>
                     <div role="group" className="grid grid-cols-3 gap-2" aria-label={`Feedback for ${candidate.title}`}>
                       {FEEDBACK.map(({ kind, label, icon }) => (

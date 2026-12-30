@@ -200,7 +200,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
     <div className="rounded-xl bg-card px-3 py-3">
       <p className="font-display text-2xl font-bold text-foreground leading-none">{value}</p>
       <p className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
-      {hint && <p className="text-[10px] text-muted-foreground/70 mt-0.5">{hint}</p>}
+      {hint && <p className="text-[10px] text-muted-foreground mt-0.5">{hint}</p>}
     </div>
   );
 }

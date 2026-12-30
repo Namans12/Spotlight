@@ -21,14 +21,15 @@ const RELOAD_COOLDOWN_MS = 30_000;
 
 /**
  * Chunk failures surface with different wording per browser and per layer
- * (Vite's preload helper, the bare dynamic import, the CSS chunk loader), and
+ * (Vite's preload helper, the bare dynamic import, the CSS chunk loader, Safari
+ * being handed a page where a script should be), and
  * none of them carry a machine-readable code — so message matching is the only
  * option available.
  */
 export function isChunkLoadError(error: unknown): boolean {
   const text =
     error instanceof Error ? `${error.name} ${error.message}` : String(error ?? '');
-  return /Loading chunk|Loading CSS chunk|Unable to preload CSS|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|dynamically imported module|ChunkLoadError/i.test(
+  return /Loading chunk|Loading CSS chunk|Unable to preload CSS|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|dynamically imported module|not a valid JavaScript MIME type|ChunkLoadError/i.test(
     text,
   );
 }

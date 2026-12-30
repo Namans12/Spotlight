@@ -323,6 +323,19 @@ describe('add_to_watchlist', () => {
   });
 });
 
+describe('add_to_watchlist and custom lists', () => {
+  // A title lives in one place, so adding it here would take it off that list.
+  it('does not take a title off a list of the user’s own', async () => {
+    vi.mocked(searchMovies).mockResolvedValue([movie(948, 'Halloween', '1978-10-25')]);
+    vi.mocked(watchlistApi.fetchWatchlistState).mockResolvedValue(state({
+      customLists: [{ id: 4, name: 'Spooky' }] as never, customListItems: { 4: [item(948, 'Halloween')] } }));
+    const result = await call(tools, 'add_to_watchlist', { title: 'Halloween' });
+    expect(result).toMatchObject({ ok: false, alreadyOnList: true });
+    expect(result.message).toContain('"Spooky"');
+    expect(watchlistApi.addWatchlistItem).not.toHaveBeenCalled();
+  });
+});
+
 describe('before the session is known', () => {
   afterEach(() => vi.unstubAllGlobals());
 

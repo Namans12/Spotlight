@@ -29,8 +29,9 @@ export function ReleaseGrid({ items, linkBase, ratingFor, packed = false }: Rele
           key={`${item.mediaType}-${item.id}-${item.releaseDate}-${item.title}`}
           item={item}
           rating={ratingFor(item.mediaType, item.id)}
-          // Everything here is from the same week, so the day says more than the year.
-          meta={[mediaLabel(item.mediaType), formatDayMonth(item.releaseDate)].filter(Boolean).join(' · ')}
+          // A packed group is one week's releases, so the day says more than the
+          // year. Anywhere else the year is the part that matters.
+          meta={packed ? [mediaLabel(item.mediaType), formatDayMonth(item.releaseDate)].filter(Boolean).join(' · ') : undefined}
           linkTo={linkBase ? `${linkBase}/${item.mediaType}/${item.id}` : undefined}
           // The home digest previously rendered no add controls at all, so the
           // main page offered no way to save anything.

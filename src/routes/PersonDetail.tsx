@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Loader2, User } from 'lucide-react';
 import { getPerson, type PersonCredit } from '@/lib/tmdb';
 import { ReleaseGrid } from '@/components/release/ReleaseGrid';
+import { LoadError } from '@/components/system/LoadError';
 import { useRatings } from '@/hooks/useRatings';
 import { fromMovie } from '@/types/digest';
 import { tmdbProfile } from '@/lib/tmdbImage';
@@ -11,6 +12,9 @@ import { FallbackImage } from '@/components/ui/fallback-image';
 import { formatDate } from '@/lib/format';
 import { personMeta } from '../../shared/seo';
 import { useDocumentMeta, siteUrl } from '@/hooks/useDocumentMeta';
+
+/** Characters that fit the three lines shown, so there is no more to read. */
+const SHORT_BIO = 150;
 
 type Filter = 'all' | 'movie' | 'tv';
 
@@ -31,7 +35,7 @@ export default function PersonDetail() {
   const [filter, setFilter] = useState<Filter>('all');
   const [bioOpen, setBioOpen] = useState(false);
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ['tmdb', 'person', personId],
     queryFn: () => getPerson(personId),
     enabled: Number.isFinite(personId) && personId > 0,
@@ -55,11 +59,11 @@ export default function PersonDetail() {
     );
   }
 
-  if (error || !data) {
+  if (!data) {
     return (
       <div className="space-y-4">
         <BackButton onClick={goBack} />
-        <p className="text-sm text-muted-foreground">Could not load this person.</p>
+        <LoadError message="Could not load this person." onRetry={refetch} retrying={isFetching} />
       </div>
     );
   }
@@ -98,14 +102,16 @@ export default function PersonDetail() {
           <p className={`text-sm text-foreground/90 leading-relaxed ${bioOpen ? '' : 'line-clamp-3'}`}>
             {data.biography}
           </p>
-          <button
-            type="button"
-            onClick={() => setBioOpen((open) => !open)}
-            aria-expanded={bioOpen}
-            className="mt-1 text-xs font-medium text-accent hover:underline"
-          >
-            {bioOpen ? 'Read less' : 'Read more'}
-          </button>
+          {data.biography.length > SHORT_BIO && (
+            <button
+              type="button"
+              onClick={() => setBioOpen((open) => !open)}
+              aria-expanded={bioOpen}
+              className="mt-1 text-xs font-medium text-accent hover:underline"
+            >
+              {bioOpen ? 'Read less' : 'Read more'}
+            </button>
+          )}
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import type { WatchlistStateDTO, CustomListDTO, Bucket, AddWatchlistItemBody } from "../../shared/types/watchlist";
+import type { WatchlistItemDTO, WatchlistStateDTO, CustomListDTO, Bucket, AddWatchlistItemBody } from "../../shared/types/watchlist";
 import { errorFromResponse, fetchWithTimeout } from "./http";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -18,7 +18,7 @@ export function fetchWatchlistState(): Promise<WatchlistStateDTO> {
   return req("/api/watchlist/state");
 }
 
-export function addWatchlistItem(body: AddWatchlistItemBody) {
+export function addWatchlistItem(body: AddWatchlistItemBody): Promise<WatchlistItemDTO> {
   return req("/api/watchlist/items", { method: "POST", body: JSON.stringify(body) });
 }
 
@@ -32,10 +32,6 @@ export function removeWatchlistItem(dbId: number) {
 
 export function reorderBucket(bucket: Bucket, listId: number | null, orderedIds: number[]) {
   return req("/api/watchlist/reorder", { method: "POST", body: JSON.stringify({ bucket, listId, orderedIds }) });
-}
-
-export function fetchCustomLists(): Promise<CustomListDTO[]> {
-  return req("/api/watchlist/lists");
 }
 
 export function createCustomList(name: string): Promise<CustomListDTO> {

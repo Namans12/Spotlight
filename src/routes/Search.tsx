@@ -113,6 +113,7 @@ export default function Search() {
         </div>
         <button
           type="submit"
+          aria-label="Search"
           className="inline-flex h-control-lg shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold leading-none text-accent-foreground transition-all hover:brightness-110 disabled:opacity-50"
         >
           {loading ? <Loader2 size={16} className="animate-spin shrink-0" /> : <SearchIcon size={16} className="shrink-0" />}
@@ -184,7 +185,7 @@ export default function Search() {
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
           <SearchIcon size={40} strokeWidth={1.5} className="mb-3 opacity-30 shrink-0" />
           <p className="text-sm font-medium">Search for movies & TV shows</p>
-          <p className="text-xs mt-1 opacity-60">Hindi, English, Korean, and 100+ languages</p>
+          <p className="text-xs mt-1">Hindi, English, Korean, and 100+ languages</p>
         </div>
       )}
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Movie, WatchlistItem, WatchlistState } from '@/types/movie';
@@ -11,7 +11,7 @@ import { useAuth } from '@/hooks/useAuth';
 
 const QUERY_KEY = ['watchlist'];
 /**
- * The three optimistic writes share a key, so any of them can ask whether
+ * The optimistic writes share a key, so any of them can ask whether
  * another is still in flight (see `refresh` below), and each has its own
  * `scope`, so writes of one kind reach the server in the order they were made.
  * Without the scope, two quick taps could be saved in reverse.
@@ -216,6 +216,55 @@ export function useWatchlist() {
     onSettled: () => refresh(1),
   });
 
+  // The row each title was last marked seen as, for un-marking it before the
+  // refreshed list has arrived with that id.
+  const seenRows = useRef(new Map<string, number>());
+  const seenMutation = useMutation({
+    mutationKey: OPTIMISTIC_KEY,
+    scope: { id: 'watchlist-seen' },
+    mutationFn: async (vars: { movie: Movie; row: number | null }) => {
+      const key = titleKey(vars.movie.mediaType, vars.movie.id);
+      if (vars.row === null) {
+        const saved = await api.addWatchlistItem(movieToAddBody(vars.movie, 'watched'));
+        seenRows.current.set(key, saved.dbId);
+        return;
+      }
+      const row = vars.row > 0 ? vars.row : seenRows.current.get(key);
+      // No row means the save it would undo never happened.
+      if (row !== undefined) await api.removeWatchlistItem(row);
+      seenRows.current.delete(key);
+    },
+    // Optimistic: read from the last loaded list instead, a second tap to undo
+    // the first was taken for another "seen", and the title stayed marked.
+    onMutate: async ({ movie, row }) => {
+      await queryClient.cancelQueries({ queryKey: QUERY_KEY });
+      const previous = queryClient.getQueryData<WatchlistState>(QUERY_KEY);
+      queryClient.setQueryData<WatchlistState>(QUERY_KEY, (old) => {
+        if (!old) return old;
+        const others = (items: WatchlistItem[]) =>
+          items.filter((item) => item.id !== movie.id || item.mediaType !== movie.mediaType);
+        const watched = others(old.watched);
+        if (row !== null) return { ...old, watched };
+        return {
+          ...old,
+          watchlist: others(old.watchlist),
+          watchLater: others(old.watchLater),
+          customListItems: Object.fromEntries(
+            Object.entries(old.customListItems).map(([id, items]) => [id, others(items)]),
+          ),
+          // Negative until the server has given it a real row.
+          watched: [{ ...movie, dbId: -movie.id, addedAt: Date.now() }, ...watched],
+        };
+      });
+      return { previous };
+    },
+    onError: (err, _vars, context) => {
+      rollback(context?.previous);
+      onError('save that')(err);
+    },
+    onSettled: () => refresh(1),
+  });
+
   const removeMutation = useMutation({
     mutationFn: (dbId: number) => api.removeWatchlistItem(dbId),
     onSuccess: invalidate,
@@ -296,9 +345,11 @@ export function useWatchlist() {
    */
   const toggleWatched = (movie: Movie) => {
     if (!requireLogin()) return;
-    const existing = findWatched(state.watched, movie);
-    if (existing) removeMutation.mutate(existing.dbId);
-    else addMutation.mutate({ movie, bucket: 'watched' });
+    // From the cache, not `state`: that is from the last render, so the second
+    // of two quick taps would repeat the first.
+    const live = queryClient.getQueryData<WatchlistState>(QUERY_KEY);
+    const existing = findWatched(live?.watched ?? [], movie);
+    seenMutation.mutate({ movie, row: existing?.dbId ?? null });
   };
 
   // Recomputed per render rather than memoised: the watched bucket is a
@@ -323,7 +374,10 @@ export function useWatchlist() {
    */
   const advanceProgress = (tmdbId: number, seasons: SeasonSummary[]) => {
     if (!requireLogin()) return;
-    const live = queryClient.getQueryData<WatchlistState>(QUERY_KEY) ?? state;
+    const live = queryClient.getQueryData<WatchlistState>(QUERY_KEY);
+    // Without the list there is no knowing where they are, and guessing
+    // "the start" would overwrite it.
+    if (!live) return;
     const current = live.progress?.[titleKey('tv', tmdbId)] ?? null;
     const next = nextEpisode(seasons, current);
     if (!next) return; // Already finished.

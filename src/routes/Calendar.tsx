@@ -5,6 +5,7 @@ import { fetchCalendarMonth } from '@/lib/api';
 import { RowListSkeleton } from '@/components/release/PosterGridSkeleton';
 import { FallbackImage } from '@/components/ui/fallback-image';
 import { ScrollStrip } from '@/components/ui/scroll-strip';
+import { LoadError } from '@/components/system/LoadError';
 import { Toolbar } from '@/components/layout/Toolbar';
 import { DetailsPopover } from '@/components/release/DetailsPopover';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
@@ -184,13 +185,13 @@ function EntryRow({ entry, seasons }: { entry: CalendarEntryDTO; seasons: number
           return <p key={`${item.source ?? ''}:${item.sourceUrl ?? ''}:${index}`}>Additional source: {url ? <a className="underline" href={url} target="_blank" rel="noopener noreferrer">{item.source || 'source'}</a> : item.source || 'unknown'} · {evidenceDate(item.observedAt)}</p>;
         })}
         {(entry.reviewFreshness === 'stale' || entry.reviewFreshness === 'unknown') && <p>{entry.reviewFreshness === 'stale' ? 'Source review may be stale; check the linked source.' : 'Source review age is unknown; check the linked source.'}</p>}
-        {entry.seasonPremiere && <p>Date checked {entry.seasonPremiere.checkedAt}: <a className="underline" href={entry.seasonPremiere.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.seasonPremiere.source}</a></p>}
-        {entry.dateCorroboration && <p>{entry.dateCorroboration.message} <a className="underline" href={entry.dateCorroboration.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.dateCorroboration.source}</a> · Checked {entry.dateCorroboration.checkedAt}</p>}
+        {entry.seasonPremiere && <p>{evidenceDate(entry.seasonPremiere.checkedAt)}: <a className="underline" href={entry.seasonPremiere.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.seasonPremiere.source}</a></p>}
+        {entry.dateCorroboration && <p>{entry.dateCorroboration.message} <a className="underline" href={entry.dateCorroboration.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.dateCorroboration.source}</a> · {evidenceDate(entry.dateCorroboration.checkedAt)}</p>}
         {entry.additionalCorroborations?.map((review, index) => {
           const url = httpsSource(review.sourceUrl);
-          return <p key={`${review.sourceUrl}:${review.checkedAt}:${index}`}>{review.message} {url ? <a className="underline" href={url} target="_blank" rel="noopener noreferrer">{review.source}</a> : review.source} · Checked {review.checkedAt}</p>;
+          return <p key={`${review.sourceUrl}:${review.checkedAt}:${index}`}>{review.message} {url ? <a className="underline" href={url} target="_blank" rel="noopener noreferrer">{review.source}</a> : review.source} · {evidenceDate(review.checkedAt)}</p>;
         })}
-        {entry.dateConflict && <p>{entry.dateConflict.message} <a className="underline" href={entry.dateConflict.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.dateConflict.source}</a> · Checked {entry.dateConflict.checkedAt}</p>}
+        {entry.dateConflict && <p>{entry.dateConflict.message} <a className="underline" href={entry.dateConflict.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.dateConflict.source}</a> · {evidenceDate(entry.dateConflict.checkedAt)}</p>}
         {entry.mediaType === 'tv' && entry.tmdbId != null && <div>
           <button type="button" className="underline" onClick={() => { if (checkAvailability) void query.refetch(); else setCheckAvailability(true); }}>
             {checkAvailability ? 'Check India availability again' : 'Check current India availability'}
@@ -324,7 +325,7 @@ export default function Calendar() {
     setParams(updated, { replace: true });
   }
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['calendar', month],
     queryFn: () => fetchCalendarMonth(month),
     staleTime: 60 * 60_000,
@@ -476,7 +477,9 @@ export default function Calendar() {
         <RowListSkeleton label="Loading calendar" />
       )}
 
-      {error && <p className="text-center text-sm text-muted-foreground py-20">Could not load the calendar for this month.</p>}
+      {error && !data && (
+        <LoadError message="Could not load the calendar for this month. Check your connection and try again." onRetry={refetch} retrying={isFetching} />
+      )}
 
       {data && !hasAny && (
         <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">

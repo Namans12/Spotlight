@@ -244,3 +244,98 @@ describe('whether a save happened', () => {
     await expect(result.current.wl.addToWatchlist(film)).resolves.toBe(false);
   });
 });
+
+describe('marking something seen', () => {
+  const START = { watchlist: [row(5, 'Film')] };
+
+  /** A server slow enough for a second tap to land before the first answer. */
+  function slowServer() {
+    const saved = { watched: [] as unknown[], watchlist: START.watchlist as unknown[] };
+    const calls: string[] = [];
+    serve({
+      '/api/auth': signedIn,
+      '/api/watchlist/state': () => json(emptyState(saved)),
+      '/api/watchlist/items': async () => {
+        calls.push('POST');
+        await pause(30);
+        Object.assign(saved, { watched: [{ ...row(5, 'Film'), dbId: 77 }], watchlist: [] });
+        return json({ ...row(5, 'Film'), dbId: 77 }, 201);
+      },
+      '/api/watchlist/items/77': (method) => {
+        calls.push(`${method} 77`);
+        saved.watched = [];
+        return json({ ok: true });
+      },
+    });
+    return { saved, calls };
+  }
+
+  it('shows at once, and leaves the list it was on', async () => {
+    slowServer();
+    const { result } = setup();
+    await waitFor(() => expect(result.current.wl.watchlist).toHaveLength(1));
+    await act(async () => { result.current.wl.toggleWatched(film); await pause(5); });
+    expect(result.current.wl.watched[0]?.dbId).toBeLessThan(0); // Not saved yet.
+    expect(result.current.wl.isWatched('movie', 5)).toBe(true);
+    expect(result.current.wl.watchlist).toEqual([]);
+    await waitFor(() => expect(result.current.wl.watched[0]?.dbId).toBe(77));
+  });
+
+  it('is undone by a second tap, even before the first has been saved', async () => {
+    const { saved, calls } = slowServer();
+    const { result } = setup();
+    await waitFor(() => expect(result.current.wl.watchlist).toHaveLength(1));
+    await act(async () => { result.current.wl.toggleWatched(film); await pause(5); });
+    await act(async () => { result.current.wl.toggleWatched(film); await pause(5); });
+    await waitFor(() => expect(calls).toEqual(['POST', 'DELETE 77']));
+    await waitFor(() => expect(result.current.wl.isWatched('movie', 5)).toBe(false));
+    expect(saved.watched).toEqual([]);
+  });
+
+  it('puts the title back where it was when it cannot be saved', async () => {
+    serve({
+      '/api/auth': signedIn,
+      '/api/watchlist/state': () => json(emptyState(START)),
+      '/api/watchlist/items': () => json({ error: 'no' }, 500),
+    });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.wl.watchlist).toHaveLength(1));
+    act(() => result.current.wl.toggleWatched(film));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.wl.isWatched('movie', 5)).toBe(false));
+    expect(result.current.wl.watchlist).toHaveLength(1);
+  });
+});
+
+describe('a place in a series', () => {
+  it('is never overwritten while the list is unknown', async () => {
+    const progress = vi.fn(() => json({ ok: true }));
+    serve({ '/api/auth': signedIn, '/api/watchlist/state': () => json({ error: 'boom' }, 500), '/api/watchlist/progress': progress });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.wl.isError).toBe(true));
+    act(() => result.current.wl.advanceProgress(1399, [{ season: 1, episodes: 10 }] as never));
+    await pause(20);
+    expect(progress).not.toHaveBeenCalled();
+  });
+});
+
+describe('the email switch', () => {
+  it('does not sign someone back in when its answer comes after they left', async () => {
+    let answer!: (response: Response) => void;
+    serve({
+      '/api/auth': (method) => {
+        if (method === 'PATCH') return new Promise<Response>((resolve) => { answer = resolve; });
+        if (method === 'DELETE') return json({ ok: true });
+        return json({ authenticated: true, user: account(1) });
+      },
+      '/api/watchlist/state': () => json(emptyState()),
+    });
+    const { result } = setup();
+    await waitFor(() => expect(result.current.auth.isAuthenticated).toBe(true));
+    act(() => result.current.auth.setNotifyWatchlistDrops.mutate(true));
+    await waitFor(() => expect(answer).toBeDefined());
+    await act(async () => { await result.current.auth.logout.mutateAsync(); });
+    await act(async () => { answer(json({ user: account(1) })); await pause(5); });
+    expect(result.current.auth.isAuthenticated).toBe(false);
+  });
+});

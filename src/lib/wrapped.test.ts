@@ -68,6 +68,17 @@ describe('what counts as this year', () => {
     expect(computeWrapped(build({ watched: old })).sparse).toBe(true);
   });
 
+  it('keeps last year up through January, until the new year has enough to say', () => {
+    const lastYear = [1, 2, 3, 4, 5].map((id) => item({ id, addedAt: Date.parse('2026-06-01') }));
+    const january = new Date('2027-01-01T12:00:00Z');
+    expect(computeWrapped(build({ watched: lastYear, now: january }))).toMatchObject({ year: 2026, savedThisYear: 5, sparse: false });
+
+    const newYear = [6, 7, 8, 9, 10].map((id) => item({ id, addedAt: Date.parse('2027-01-01T06:00:00Z') }));
+    expect(computeWrapped(build({ watched: [...lastYear, ...newYear], now: january })).year).toBe(2027);
+    expect(computeWrapped(build({ watched: lastYear.slice(1), now: january })).year).toBe(2027);
+    expect(computeWrapped(build({ watched: lastYear, now: new Date('2027-02-01T12:00:00Z') })).year).toBe(2027);
+  });
+
   it('counts titles that live in a custom list', () => {
     const stats = computeWrapped(build({ customLists: [item({ id: 1, title: 'Listed' })] }));
     expect(stats.savedThisYear).toBe(1);

@@ -206,7 +206,7 @@ describe('release order vs story order', () => {
   it('offers the toggle only when a curated story order would change something', async () => {
     vi.mocked(fetchRelations).mockResolvedValue(STAR_WARS_CHAIN);
     renderApp();
-    expect(await screen.findByRole('tab', { name: /story order/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /story order/i })).toBeInTheDocument();
   });
 
   it('hides the toggle for a franchise told in release order', async () => {
@@ -219,7 +219,7 @@ describe('release order vs story order', () => {
     }));
     renderApp();
     expect(await screen.findByText(/Part 2 of 2/)).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /story order/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /story order/i })).not.toBeInTheDocument();
   });
 
   it('reorders the timeline when story order is selected', async () => {
@@ -227,7 +227,7 @@ describe('release order vs story order', () => {
     vi.mocked(fetchRelations).mockResolvedValue(STAR_WARS_CHAIN);
     renderApp();
 
-    await screen.findByRole('tab', { name: /story order/i });
+    await screen.findByRole('button', { name: /story order/i });
     // Released 1999, so it lands last chronologically.
     expect(await renderedOrder()).toEqual([
       'Star Wars',
@@ -236,7 +236,7 @@ describe('release order vs story order', () => {
       'The Phantom Menace',
     ]);
 
-    await user.click(screen.getByRole('tab', { name: /story order/i }));
+    await user.click(screen.getByRole('button', { name: /story order/i }));
     // Episode I opens the story, so it moves to the front.
     expect(await renderedOrder()).toEqual([
       'The Phantom Menace',
@@ -249,8 +249,8 @@ describe('release order vs story order', () => {
   it('reads the initial order off the URL so the view is shareable', async () => {
     vi.mocked(fetchRelations).mockResolvedValue(STAR_WARS_CHAIN);
     renderApp('/title/movie/1/connections?order=story');
-    await screen.findByRole('tab', { name: /story order/i });
-    expect(screen.getByRole('tab', { name: /story order/i })).toHaveAttribute('aria-selected', 'true');
+    await screen.findByRole('button', { name: /story order/i });
+    expect(screen.getByRole('button', { name: /story order/i })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('counts "Part N of M" off the rendered order, not the raw before/after split', async () => {
@@ -274,7 +274,7 @@ describe('release order vs story order', () => {
     expect(await screen.findByText(/Part 3 of 4/)).toBeInTheDocument();
 
     // Story order: TPM, ANH, ESB, ROTJ(current) -> it becomes 4th.
-    await user.click(screen.getByRole('tab', { name: /story order/i }));
+    await user.click(screen.getByRole('button', { name: /story order/i }));
     expect(await screen.findByText(/Part 4 of 4/)).toBeInTheDocument();
   });
 });

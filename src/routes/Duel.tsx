@@ -5,6 +5,7 @@ import { Check, Clapperboard, Loader2, Plus, RotateCcw, Sparkles, Tv } from 'luc
 import { getYouMayAlsoLike } from '@/lib/tmdb';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { useAuth } from '@/hooks/useAuth';
+import { useSignInState } from '@/hooks/useSignInState';
 import { usePickPool } from '@/hooks/usePickPool';
 import { fetchProvidersBatch, providerKey, providerStaleTime } from '@/lib/providers';
 import { describeOffers, rankPicks, type PickCandidate } from '@/lib/pickScore';
@@ -67,10 +68,12 @@ export default function Duel() {
 
   // Dealt once per run, into state. Derived instead, every refetch behind it
   // would swap the posters someone is choosing between.
-  const [pool, setPool] = useState<PickCandidate[] | null>(null);
+  // Dealt again for a different account, whose list it was dealt from.
+  const [dealt, setDealt] = useState<{ owner: number | null; items: PickCandidate[] } | null>(null);
+  const pool = dealt?.owner === source.owner ? dealt.items : null;
   useEffect(() => {
-    if (pool === null && source.ready) setPool(deal(source.candidates, shownBefore.current));
-  }, [pool, source.ready, source.candidates]);
+    if (pool === null && source.ready) setDealt({ owner: source.owner, items: deal(source.candidates, shownBefore.current) });
+  }, [pool, source.ready, source.candidates, source.owner]);
 
   const completed = picks.length >= DUEL_ROUNDS;
   const expansion = useQuery({ queryKey: ['duel-expand', picks.map((pick) => keyOf(pick.winner)).join(',')],
@@ -88,7 +91,9 @@ export default function Duel() {
   const offersFor = (item: DuelCandidate): ProviderOffer[] | undefined =>
     expandedDetails.data?.availability?.[keyOf(item)] ?? source.offersFor(item.mediaType, item.id);
 
-  const pair = pool && picks.length < DUEL_ROUNDS ? nextPair(pool, weights, seen) : null;
+  // Checked again here: the list may have failed to load when these were dealt.
+  const unseen = pool?.filter((item) => !source.seenKeys.has(keyOf(item)));
+  const pair = unseen && picks.length < DUEL_ROUNDS ? nextPair(unseen, weights, seen) : null;
   const finished = picks.length > 0 && !pair;
   const winner = finished ? bestMatch(
     [...expanded.map((item) => ({ ...item, genres: expandedDetails.data?.genres[keyOf(item)] ?? item.genres, runtime: expandedDetails.data?.runtimes[keyOf(item)] })), ...(pool ?? [])]
@@ -116,7 +121,7 @@ export default function Duel() {
     setWeights({});
     setPicks([]);
     setSeen(new Set());
-    setPool(null);
+    setDealt(null);
   }
 
   function retry() {
@@ -255,12 +260,18 @@ function PosterChoice({ candidate, onChoose }: { candidate: DuelCandidate; onCho
   return (
     <button
       type="button"
-      onClick={onChoose}
+      // The next pair is already here for a double-click's second click.
+      onClick={(event) => {
+        if (event.detail <= 1) onChoose();
+      }}
       className="group text-left rounded-2xl overflow-hidden bg-secondary ring-1 ring-border hover:ring-accent focus-visible:ring-accent focus-visible:ring-2 active:scale-[0.98] transition-all"
     >
       <div className="relative aspect-[2/3] bg-secondary overflow-hidden">
         {poster && (
           <img
+            // A new element per title, or the last poster stays up over the
+            // new name until the next one has loaded.
+            key={poster.src}
             src={poster.src}
             srcSet={poster.srcSet}
             sizes="(min-width: 640px) 320px, 45vw"
@@ -302,18 +313,22 @@ function Result({
     [342, 500],
   );
   const why = explainWinner(winner, weights);
+  const signInState = useSignInState();
+  // The poster that was just chosen is gone, and keyboard focus with it.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
 
   return (
     <div className="rounded-2xl bg-card p-4 sm:p-5">
       <div className="flex gap-4">
-        <div className="w-28 sm:w-36 shrink-0 rounded-xl overflow-hidden bg-secondary">
-          {poster && <img src={poster.src} srcSet={poster.srcSet} sizes="144px" alt="" className="w-full h-auto" />}
+        <div className="aspect-[2/3] w-28 sm:w-36 shrink-0 self-start rounded-xl overflow-hidden bg-secondary">
+          {poster && <img src={poster.src} srcSet={poster.srcSet} sizes="144px" alt="" className="size-full object-cover" />}
         </div>
         <div className="min-w-0 flex flex-col">
           <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-accent">
             <Sparkles size={14} /> Your discovery
           </p>
-          <h2 className="mt-1 font-display text-xl sm:text-2xl font-bold text-foreground leading-tight">
+          <h2 ref={heading} tabIndex={-1} className="mt-1 font-display text-xl outline-none sm:text-2xl font-bold text-foreground leading-tight">
             {winner.title}
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -324,7 +339,7 @@ function Result({
               rest of the page. */}
           {why && <p className="mt-2 text-sm text-foreground/90 leading-relaxed">{why}</p>}
           <p className="mt-2 text-xs text-muted-foreground">
-            {offers?.length ? `Reported in India: ${describeOffers(offers)}` : offers ? 'No India streaming listing found' : 'Availability unknown in India'}
+            {offers?.length ? describeOffers(offers) : offers ? 'No India streaming listing found' : 'Availability unknown in India'}
           </p>
 
           <div className="mt-auto pt-3 flex flex-wrap gap-2">
@@ -335,7 +350,7 @@ function Result({
               Where to watch
             </Link>
             {!signedIn ? (
-              <Link to="/login" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium hover:bg-card-hover active:scale-95 transition-all">
+              <Link to="/login" state={signInState} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-secondary-foreground text-xs font-medium hover:bg-card-hover active:scale-95 transition-all">
                 Sign in to save
               </Link>
             ) : (
