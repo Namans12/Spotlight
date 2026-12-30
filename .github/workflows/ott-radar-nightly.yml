@@ -118,6 +118,9 @@ jobs:
       # in straight-to-OTT titles the script filters out by studio name; see
       # sync_theatrical_wikipedia.py's own docstring for both caveats.
       - name: Sync regional theatrical releases from Wikipedia
+        id: wikipedia
+        # Fails when no page could be read. Handled like the digest above.
+        continue-on-error: true
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python scripts/sync_theatrical_wikipedia.py
@@ -184,4 +187,10 @@ jobs:
         if: ${{ !cancelled() && steps.digest.outcome == 'failure' }}
         run: |
           echo "::error::The release digest was not refreshed. See the 'Run OTT Radar' step."
+          exit 1
+
+      - name: Fail the run if Wikipedia could not be read
+        if: ${{ !cancelled() && steps.wikipedia.outcome == 'failure' }}
+        run: |
+          echo "::error::No film list could be read from Wikipedia. See the 'Sync regional theatrical releases from Wikipedia' step."
           exit 1

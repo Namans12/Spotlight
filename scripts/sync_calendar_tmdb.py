@@ -144,6 +144,14 @@ MAX_RECHECKS = 200
 MAX_WITHDRAWN_SHARE = 0.10
 
 
+# How long before its general release a film may have had a first showing.
+PREMIERE_LEAD_DAYS = 180
+
+
+def days_between(first: str, later: str) -> int:
+    return (date.fromisoformat(later) - date.fromisoformat(first)).days
+
+
 class Stored(NamedTuple):
     id: int
     tmdb_id: int
@@ -454,11 +462,14 @@ def main() -> int:
                 release_date, origin_region, origin_release_date = theatrical_window(
                     session, tmdb_key, film["id"], args.region, film.get("release_date"), regional_dates, signals
                 )
-                # Discover can return a title for a later regional re-release,
-                # while this lookup selects an earlier theatrical date. Do not
-                # write that earlier date into this month's upcoming results.
-                if not release_date or not month_start <= release_date <= month_end:
+                # Discover matches any theatrical date in the month, while this
+                # lookup answers with the first one. A premiere some weeks
+                # earlier is the same release; an old film back in cinemas is
+                # not a new one.
+                opening = min((d for d in regional_dates.get(film["id"], ()) if month_start <= d <= month_end), default=None)
+                if not opening or days_between(release_date, opening) > PREMIERE_LEAD_DAYS:
                     continue
+                release_date = opening
                 film_facts = signals[film["id"]]
                 if is_withheld(film.get("title"), "movie", film["id"],
                                established=film_facts["imdb"] and film_facts["company"]):

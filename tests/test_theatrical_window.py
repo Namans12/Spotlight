@@ -184,3 +184,43 @@ def test_only_dates_tmdb_no_longer_lists_are_reported():
     rows = sync.superseded_rows(cur, {1: {"2027-01-14"}, 2: {"2026-12-31"}}, "IN", "2026-12-24")
     assert rows == [(10, "Moved", 1, "2026-12-25")]
     assert cur.params == ([1, 2], "2026-12-24", "IN")
+
+
+def run_months(monkeypatch, dates):
+    """The rows one film ends up as, for a run covering January to March 2027."""
+    payload = {**release_dates(IN=dates), "imdb_id": "tt1", "poster_path": "/p.jpg"}
+    monkeypatch.setattr(sync, "tmdb_get", lambda *_: payload)
+    monkeypatch.setattr(sync, "rate_limit_gap", lambda _s: None)
+    monkeypatch.setattr(sync, "month_ranges", lambda *_: [("2027-01-01", "2027-01-31"), ("2027-02-01", "2027-02-28")])
+    monkeypatch.setattr(sync, "stored_upcoming", lambda *_: [])
+    monkeypatch.setattr(sync, "superseded_rows", lambda *_: [])
+    monkeypatch.setattr(sync, "discover_theatrical_candidates", lambda _s, _k, params, _l: [
+        {"id": 1, "title": "Film", "original_language": "hi"}] if any(params["release_date.gte"] <= d <= params["release_date.lte"] for d in dates) else [])
+    monkeypatch.setenv("DATABASE_URL", "fixture")
+    monkeypatch.setenv("TMDB_API_KEY", "fixture")
+    monkeypatch.setattr(sys, "argv", ["sync"])
+    written = []
+
+    class Conn:
+        def __enter__(self): return self
+        def __exit__(self, *_exc): return False
+        def cursor(self): return self
+        def commit(self): pass
+        def execute(self, _sql, row): written.append(row["release_date"])
+        def fetchone(self): return (True,)
+
+    monkeypatch.setattr(sync.psycopg, "connect", lambda *_a, **_k: Conn())
+    assert sync.main() == 0
+    return written
+
+
+def test_a_film_with_an_early_premiere_is_listed_on_the_day_it_opens(monkeypatch):
+    assert run_months(monkeypatch, ["2026-11-20", "2027-01-15"]) == ["2027-01-15"]
+
+
+def test_an_old_film_back_in_cinemas_is_not_a_new_release(monkeypatch):
+    assert run_months(monkeypatch, ["2010-07-16", "2027-01-15"]) == []
+
+
+def test_a_film_with_two_dates_ahead_is_listed_once(monkeypatch):
+    assert run_months(monkeypatch, ["2027-01-08", "2027-02-12"]) == ["2027-01-08"]

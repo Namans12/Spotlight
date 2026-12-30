@@ -131,6 +131,11 @@ def main() -> int:
         print("TMDB_API_KEY is not set", file=sys.stderr)
         return 1
 
+    # Which films are looked up follows from what people have saved, and the
+    # nightly log is public: names only when someone runs this by hand.
+    detail_line = print if args.dry_run else lambda *_args: None
+    warnings = 0
+
     session = requests.Session()
     edges_written = 0
     dropped = 0
@@ -150,7 +155,7 @@ def main() -> int:
                 try:
                     detail = fetch_movie_detail(session, tmdb_key, tmdb_id)
                 except TmdbUnavailable as err:
-                    print(f"  skipped {title}: TMDB unreachable ({err})")
+                    detail_line(f"  skipped {title}: TMDB unreachable ({err})")
                     unavailable += 1
                     continue
                 rate_limit_gap(REQUEST_GAP_SECONDS)
@@ -167,7 +172,7 @@ def main() -> int:
                 try:
                     collection = fetch_collection(session, tmdb_key, collection_id)
                 except TmdbUnavailable as err:
-                    print(f"  skipped {collection_name}: TMDB unreachable ({err})")
+                    detail_line(f"  skipped {collection_name}: TMDB unreachable ({err})")
                     unavailable += 1
                     continue
                 rate_limit_gap(REQUEST_GAP_SECONDS)
@@ -180,8 +185,9 @@ def main() -> int:
 
                 plan = plan_collection(collection_id, parts)
                 for warning in plan.warnings:
-                    print(f"    WARN {warning}")
-                print(
+                    warnings += 1
+                    detail_line(f"    WARN {warning}")
+                detail_line(
                     f"  {collection_name}: {len(parts)} parts, classified {plan.classification} "
                     f"({len(plan.must)} must, {len(plan.can)} can)"
                 )
@@ -190,7 +196,7 @@ def main() -> int:
                     candidate = prepare_edge("movie", later["id"], part_to_candidate(earlier), "before", None)
                     if candidate is None:
                         dropped += 1
-                        print(f"    dropped: {later.get('title')} -> {earlier.get('title')} (self-edge/unreleased prerequisite)")
+                        detail_line(f"    dropped: {later.get('title')} -> {earlier.get('title')} (self-edge/unreleased prerequisite)")
                         continue
 
                     label = f"{later.get('title')} --[before]--> {earlier.get('title')}"
@@ -214,7 +220,6 @@ def main() -> int:
                     counts[status] += 1
                     if status != "skipped":
                         edges_written += 1
-                        print(f"    {status} must: {label}")
 
                 # Titles that belong to no chain — every part of an episodic
                 # collection, a singleton arc, an excluded spin-off — are still
@@ -260,6 +265,8 @@ def main() -> int:
             f"{counts['skipped']} skipped by precedence, {dropped} dropped "
             f"(each written edge also writes its reciprocal)"
         )
+    if warnings:
+        print(f"{warnings} note(s) on how collections were classified — run with --dry-run by hand to read them")
     if unavailable:
         print(f"{unavailable} lookup(s) failed because TMDB was unreachable — re-run to pick them up")
     return 0
