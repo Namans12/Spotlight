@@ -169,6 +169,10 @@ def main() -> int:
 
             # Pass 2: write each collection's chain end to end.
             for collection_id, collection_name in collections.items():
+                if not args.dry_run:
+                    # The site writes these rows too: do not hold them locked
+                    # while waiting for TMDB.
+                    conn.commit()
                 try:
                     collection = fetch_collection(session, tmdb_key, collection_id)
                 except TmdbUnavailable as err:
