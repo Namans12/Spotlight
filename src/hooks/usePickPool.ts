@@ -29,22 +29,29 @@ interface Lists {
   lists: Movie[][];
   failed: boolean;
 }
+const NO_LIBRARY: PickLibrary = { watchlist: [], watchLater: [], watched: [], opinions: {} };
 const retryFailuresSoon = (query: { state: { data?: Lists } }) => (query.state.data?.failed ? 60_000 : HOUR);
 
 /** Titles worth offering this person tonight, best first, for Tonight and Can't decide. */
 export function usePickPool({ mediaType, genres, language = '', maxMinutes = null, includeRentBuy = false, enabled = true }: PickPoolOptions) {
   const wl = useWatchlistContext();
-  const { isLoading: checkingSession } = useAuth();
+  const { isLoading: checkingSession, user } = useAuth();
+  const owner = user?.id ?? null;
   // The library as it was when the page opened, held for the visit. Read live,
   // saving one of the picks would change the taste and reload all the others.
-  const [library, setLibrary] = useState<PickLibrary | null>(null);
-  if (library === null && !checkingSession && !wl.isLoading) {
-    setLibrary({ watchlist: wl.watchlist, watchLater: wl.watchLater, watched: wl.watched, opinions: wl.opinions });
+  // Held for one account: signing out must not leave its titles on screen.
+  const [held, setHeld] = useState<{ owner: number | null; library: PickLibrary } | null>(null);
+  const known = held?.owner === owner ? held.library : null;
+  if (known === null && !checkingSession && !wl.isLoading && !wl.isError) {
+    setHeld({ owner, library: { watchlist: wl.watchlist, watchLater: wl.watchLater, watched: wl.watched, opinions: wl.opinions } });
   }
+  // A list that failed to load is not an empty one. Popular titles stand in
+  // for it, and it is taken up as soon as it does load.
+  const library = known ?? (wl.isError ? NO_LIBRARY : null);
   const seeds = useMemo(() => (library ? pickSeeds(library) : []), [library]);
   // A title someone gave a thumb to is one they have seen, marked or not.
   const seenKeys = useMemo(() => new Set([...watchedKeys(library?.watched ?? []), ...Object.keys(library?.opinions ?? {})]), [library]);
-  const known = useMemo(() => (library ? tasteTitles(library, TASTE_TITLES) : []), [library]);
+  const rated = useMemo(() => (library ? tasteTitles(library, TASTE_TITLES) : []), [library]);
 
   const types: MediaType[] = mediaType ? [mediaType] : ['movie', 'tv'];
   // One language is one list; without one, Indian and worldwide titles each get their own.
@@ -79,13 +86,13 @@ export function usePickPool({ mediaType, genres, language = '', maxMinutes = nul
   });
 
   const tasteDetails = useQuery({
-    queryKey: ['providers', known.map((item) => providerKey(item.mediaType, item.id)).sort().join(',')],
-    queryFn: () => fetchProvidersBatch(known),
-    enabled: enabled && known.length > 0, staleTime: providerStaleTime, retry: false,
+    queryKey: ['providers', rated.map((item) => providerKey(item.mediaType, item.id)).sort().join(',')],
+    queryFn: () => fetchProvidersBatch(rated),
+    enabled: enabled && rated.length > 0, staleTime: providerStaleTime, retry: false,
   });
 
   const taste = useMemo(
-    () => buildPickTaste(library ?? { watchlist: [], watchLater: [], watched: [], opinions: {} },
+    () => buildPickTaste(library ?? NO_LIBRARY,
       (item) => tasteDetails.data?.genres[providerKey(item.mediaType, item.id)]),
     [library, tasteDetails.data],
   );
@@ -120,6 +127,8 @@ export function usePickPool({ mediaType, genres, language = '', maxMinutes = nul
   return {
     /** False until everything has loaded, or has failed to. */
     ready: sourcesReady && !details.isLoading,
+    /** The account these picks belong to; null when signed out. */
+    owner,
     candidates,
     offersFor,
     availability,

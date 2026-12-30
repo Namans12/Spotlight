@@ -71,7 +71,7 @@ export function Segmented<T extends string>({
   return (
     <div
       ref={trackRef}
-      role="tablist"
+      role="group"
       aria-label={ariaLabel}
       className={cn(
         'relative isolate flex h-control shrink-0 items-center rounded-lg bg-secondary p-0.5',
@@ -99,8 +99,7 @@ export function Segmented<T extends string>({
               segmentRefs.current[i] = el;
             }}
             type="button"
-            role="tab"
-            aria-selected={active}
+            aria-pressed={active}
             onClick={() => onChange(opt.id)}
             className={cn(
               'relative z-10 inline-flex h-full flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[calc(var(--radius)-6px)] px-3 text-xs font-semibold leading-none transition-colors duration-200',

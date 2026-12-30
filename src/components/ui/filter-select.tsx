@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
@@ -61,6 +61,7 @@ export function FilterSelect(props: FilterSelectProps) {
   const { label, allLabel, options, icon, searchThreshold = 8, className, getLabel = (v) => v } = props;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const selected = isMultiple(props) ? props.value : props.value != null ? [props.value] : [];
   const active = selected.length > 0;
@@ -116,6 +117,7 @@ export function FilterSelect(props: FilterSelectProps) {
         )}
       >
         <PopoverTrigger
+          ref={triggerRef}
           className={cn(
             // leading-tight (not leading-none): Synonym's glyph box is taller
             // than its font-size at line-height 1, so the trigger label below
@@ -137,7 +139,11 @@ export function FilterSelect(props: FilterSelectProps) {
         {active && (
           <button
             type="button"
-            onClick={clear}
+            onClick={() => {
+              clear();
+              // This button is gone once nothing is selected.
+              triggerRef.current?.focus();
+            }}
             aria-label={`Clear ${label.toLowerCase()} filter`}
             className="grid h-full w-7 place-items-center rounded-r-lg border-l border-accent/25 text-accent/70 hover:text-accent active:!scale-100"
           >
@@ -187,6 +193,7 @@ function OptionRow({ label, selected, onSelect }: { label: string; selected: boo
     <button
       type="button"
       onClick={onSelect}
+      aria-pressed={selected}
       className={cn(
         // leading-tight, not leading-none — see the trigger's comment above;
         // the label span here truncates the same way and clipped the same way.

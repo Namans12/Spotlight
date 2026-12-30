@@ -30,7 +30,7 @@ export function NavTabs({ tabs, 'aria-label': label }: { tabs: NavTab[]; 'aria-l
             >
               {tab.icon}
               <span>{tab.label}</span>
-              {tab.count != null && <span className="tabular-nums opacity-60">{tab.count}</span>}
+              {tab.count != null && <span className="tabular-nums">{tab.count}</span>}
             </NavLink>
           ))}
         </nav>

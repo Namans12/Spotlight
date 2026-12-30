@@ -7,7 +7,7 @@ import { SECTION_ORDER, allProviders, isListed, matchesFilters } from '@/lib/dig
 import { FiltersBar, type SectionFilter } from '@/components/release/FiltersBar';
 import { PosterGridSkeleton } from '@/components/release/PosterGridSkeleton';
 import { LoadError } from '@/components/system/LoadError';
-import { NewShowsStrip } from '@/components/release/NewShowsStrip';
+import { NewShowsSkeleton, NewShowsStrip } from '@/components/release/NewShowsStrip';
 import { SectionBlock } from '@/components/release/SectionBlock';
 import { Toolbar } from '@/components/layout/Toolbar';
 import { Segmented } from '@/components/ui/segmented';
@@ -98,6 +98,9 @@ export default function Home() {
   const newShows = win && showStrip
     ? showsInWindow(calendarMonths.flatMap((query) => query.data?.entries ?? []), win.start, win.end)
     : [];
+  const showsLoading = calendarMonths.some((query) => query.isLoading);
+  const showsFailed = calendarMonths.filter((query) => query.isError);
+  const filtering = section !== 'all' || selectedPlatforms.length > 0 || mediaType !== 'all';
 
   // Stable identity so SectionBlock's props don't change on unrelated renders.
   const filters = useMemo(
@@ -190,7 +193,7 @@ export default function Home() {
           </div>
 
           <div className="space-y-8">
-            <NewShowsStrip shows={newShows} />
+            {showsLoading ? <NewShowsSkeleton /> : <NewShowsStrip shows={newShows} />}
             {visibleSections.map((s) => (
               <SectionBlock
                 key={s}
@@ -201,8 +204,18 @@ export default function Home() {
                 ratingFor={ratingFor}
               />
             ))}
-            {!anyResults && newShows.length === 0 && (
-              <p className="py-16 text-center text-sm text-muted-foreground">Nothing found for this window yet.</p>
+            {!anyResults && !showsLoading && newShows.length === 0 && (
+              showsFailed.length > 0 ? (
+                <LoadError
+                  message="Could not load the new shows. Check your connection and try again."
+                  onRetry={() => showsFailed.forEach((query) => void query.refetch())}
+                  retrying={showsFailed.some((query) => query.isFetching)}
+                />
+              ) : (
+                <p className="py-16 text-center text-sm text-muted-foreground">
+                  {filtering ? 'Nothing matches these filters.' : 'Nothing found for this window yet.'}
+                </p>
+              )
             )}
             {unlisted > 0 && (
               <button

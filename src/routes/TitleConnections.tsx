@@ -9,6 +9,7 @@ import { MAX_DEPTH, suppressRelation, type RelatedTitle } from '@/lib/relations'
 import { hasStoryOrder, storyRank } from '../../shared/collectionShapes';
 import { watchOrderMeta, type ChainEntry } from '../../shared/seo';
 import { useDocumentMeta, siteUrl } from '@/hooks/useDocumentMeta';
+import { LoadError } from '@/components/system/LoadError';
 import { Segmented, type SegmentedOption } from '@/components/ui/segmented';
 import { TitleTimeline, type TimelineEntry } from '@/components/release/TitleTimeline';
 import { ArrowLeft, Loader2, ListOrdered, Popcorn } from 'lucide-react';
@@ -189,20 +190,7 @@ export default function TitleConnections() {
   // outage as a fact about the film. Say we don't know instead.
   if (relationsQuery.isError) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 py-20 text-center">
-        <p className="text-sm text-muted-foreground">
-          Couldn&apos;t load the watch order for this title.
-        </p>
-        <button
-          type="button"
-          onClick={() => relationsQuery.refetch()}
-          disabled={relationsQuery.isFetching}
-          className="inline-flex items-center gap-2 rounded-full border border-border px-5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary disabled:opacity-60"
-        >
-          {relationsQuery.isFetching && <Loader2 size={16} className="animate-spin" />}
-          Try again
-        </button>
-      </div>
+      <LoadError message="Could not load the watch order for this title." onRetry={relationsQuery.refetch} retrying={relationsQuery.isFetching} />
     );
   }
 

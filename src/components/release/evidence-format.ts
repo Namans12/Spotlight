@@ -1,7 +1,8 @@
+import { formatDayMonthYear } from '@/lib/utils';
+
 export function evidenceDate(value?: string | null): string {
-  if (!value) return 'Last checked: unknown';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Last checked: unknown' : `Checked ${date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  const day = formatDayMonthYear(value);
+  return day ? `Checked ${day}` : 'Last checked: unknown';
 }
 
 export function providerDetails(providers: string[], types?: Record<string, string[]> | null): string {

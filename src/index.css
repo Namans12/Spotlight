@@ -70,7 +70,9 @@
   --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
 
   --watched: #8fa37a;
-  --danger: #d98880;
+  /* 5.2:1 on --card and 4.7:1 on its own 10% tint over --secondary; the
+     previous #d98880 was under 4.5 on every tint. */
+  --danger: #e6a39b;
   --gold: #d9bd8f;
 
   --font-sans: 'Synonym', system-ui, -apple-system, sans-serif;

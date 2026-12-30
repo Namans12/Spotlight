@@ -29,7 +29,7 @@ export function WatchedList({ items, onRemove, onMoveBack, onAddToWatchLater, on
       <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
         <Trophy size={40} strokeWidth={1.5} className="mb-3 opacity-30" />
         <p className="text-sm font-medium">No watched titles yet</p>
-        <p className="text-xs mt-1 opacity-60">Mark items as watched to track progress</p>
+        <p className="text-xs mt-1">Mark items as watched to track progress</p>
       </div>
     );
   }

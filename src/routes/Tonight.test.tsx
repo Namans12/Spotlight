@@ -11,9 +11,9 @@ const movie = (id: number, title: string, language = 'en'): Movie => ({ id, titl
 const listed = (item: Movie): WatchlistItem => ({ ...item, dbId: item.id, addedAt: 5 });
 const fixtures = [movie(1, 'Comedy choice'), movie(2, 'Mystery choice'), movie(3, 'No listing', 'hi'), movie(4, 'Unchecked')];
 const state = vi.hoisted(() => ({ watched: [] as unknown[], opinions: {}, watchlist: [] as unknown[], watchLater: [], customListItems: {},
-  isLoading: false, isAuthenticated: false, addToWatchlistAsync: vi.fn() }));
+  isLoading: false, isError: false, refetch: vi.fn(), isAuthenticated: false, addToWatchlistAsync: vi.fn() }));
 vi.mock('@/contexts/watchlist-context', () => ({ useWatchlistContext: () => state }));
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isAuthenticated: state.isAuthenticated, isLoading: false }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isAuthenticated: state.isAuthenticated, isLoading: false, user: state.isAuthenticated ? { id: 1 } : null }) }));
 vi.mock('@/lib/tmdb', () => ({ discover: vi.fn(), getYouMayAlsoLike: vi.fn() }));
 vi.mock('@/lib/providers', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/providers')>(), fetchProvidersBatch: vi.fn() }));
 import { discover, getYouMayAlsoLike } from '@/lib/tmdb';
@@ -31,7 +31,7 @@ const titles = () => screen.queryAllByRole('article').map((article) => article.q
 
 beforeEach(() => {
   window.localStorage.clear();
-  Object.assign(state, { watched: [], opinions: {}, watchlist: [], isLoading: false, isAuthenticated: false });
+  Object.assign(state, { watched: [], opinions: {}, watchlist: [], isLoading: false, isError: false, isAuthenticated: false });
   state.addToWatchlistAsync.mockReset();
   vi.mocked(discover).mockReset().mockImplementation(async (type, { lane, page }) => (type === 'movie' && lane === 'indian' && page === 1 ? fixtures : []));
   vi.mocked(getYouMayAlsoLike).mockReset().mockResolvedValue([]);
@@ -44,10 +44,10 @@ beforeEach(() => {
 describe('Tonight picks', () => {
   it('shows three at once, what streams first, and says what is known about each', async () => {
     openPage();
-    expect(within(await card('Comedy choice')).getByText('Reported in India: Netflix (subscription)')).toBeInTheDocument();
+    expect(within(await card('Comedy choice')).getByText('In India on Netflix')).toBeInTheDocument();
     expect(titles()).toHaveLength(3);
     expect(titles()[0]).toBe('Comedy choice');
-    expect(within(await card('Mystery choice')).getByText('Reported in India: Netflix (rent)')).toBeInTheDocument();
+    expect(within(await card('Mystery choice')).getByText('In India on Netflix (rent)')).toBeInTheDocument();
     expect(within(await card('Unchecked')).getByText('Availability unknown in India')).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Show 3 more' }));
@@ -92,7 +92,7 @@ describe('Tonight picks', () => {
     const user = userEvent.setup(); openPage();
     await card('Comedy choice');
     vi.mocked(discover).mockClear();
-    await user.click(screen.getByRole('tab', { name: 'Shows' }));
+    await user.click(screen.getByRole('button', { name: 'Shows' }));
     await waitFor(() => expect(discover).toHaveBeenCalledTimes(4));
     expect(vi.mocked(discover).mock.calls.every(([type]) => type === 'tv')).toBe(true);
     expect(await within(results()).findByText(/Nothing matches all of that/)).toBeInTheDocument();
@@ -227,5 +227,28 @@ describe('Tonight while loading or failing', () => {
     expect(await card('Comedy choice')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Try those checks again' }));
     await waitFor(() => expect(screen.queryByText(/Some availability and runtime checks failed/)).not.toBeInTheDocument());
+  });
+});
+
+describe('whose list it is', () => {
+  it('forgets the saved titles of someone who signs out on the page', async () => {
+    Object.assign(state, { isAuthenticated: true, watchlist: [listed(movie(9, 'Saved by them'))] });
+    const page = openPage();
+    expect(await within(results()).findByText('Saved by them')).toBeInTheDocument();
+    Object.assign(state, { isAuthenticated: false, watchlist: [] });
+    page.rerender();
+    await waitFor(() => expect(titles()).toContain('Comedy choice'));
+    expect(screen.queryByText('Saved by them')).not.toBeInTheDocument();
+  });
+
+  it('says so when the list did not load, and leaves out what was seen once it does', async () => {
+    Object.assign(state, { isAuthenticated: true, isError: true });
+    const page = openPage();
+    expect(await screen.findByText(/Your list could not be loaded/)).toBeInTheDocument();
+    expect(await within(results()).findByText('Comedy choice')).toBeInTheDocument();
+    Object.assign(state, { isError: false, watched: [listed(fixtures[0])] });
+    page.rerender();
+    await waitFor(() => expect(titles()).toContain('Mystery choice'));
+    expect(titles()).not.toContain('Comedy choice');
   });
 });

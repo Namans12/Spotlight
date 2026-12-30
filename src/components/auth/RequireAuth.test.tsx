@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { useSignInState } from '@/hooks/useSignInState';
 import Login from '@/routes/Login';
 import { RequireAuth } from './RequireAuth';
 
@@ -48,6 +49,22 @@ describe('RequireAuth', () => {
 });
 
 describe('Login', () => {
+  it('goes back to the page the sign-in link was on, filters included', () => {
+    const Page = () => <Link to="/login" state={useSignInState()}>Sign in</Link>;
+    const Shown = () => { const { pathname, search } = useLocation(); return <><p>{pathname + search}</p><Page /></>; };
+    const app = () => <MemoryRouter initialEntries={['/title/tv/1399?from=x']}><Routes>
+      <Route path="/title/:type/:id" element={<Shown />} />
+      <Route path="/login" element={<><Page /><Login /></>} />
+    </Routes></MemoryRouter>;
+    const view = render(app());
+    fireEvent.click(screen.getByRole('link', { name: 'Sign in' }));
+    // The same link on the sign-in page itself must not replace where to return to.
+    fireEvent.click(screen.getByRole('link', { name: 'Sign in' }));
+    auth.isAuthenticated = true;
+    view.rerender(app());
+    expect(screen.getByText('/title/tv/1399?from=x')).toBeInTheDocument();
+  });
+
   it('has nothing to ask someone who is already signed in', () => {
     auth.isAuthenticated = true;
     renderAt('/login');

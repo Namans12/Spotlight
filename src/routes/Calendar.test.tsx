@@ -90,7 +90,7 @@ describe('Calendar language display and filter', () => {
     await openDetails('Unconfirmed film');
     expect(screen.getByText(/Release type unknown/)).toBeInTheDocument();
     await userEvent.setup().keyboard('{Escape}');
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'In cinemas' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'In cinemas' }));
     expect(screen.queryByText('Unconfirmed film')).not.toBeInTheDocument();
   });
   const entries = [
@@ -281,7 +281,7 @@ describe('Calendar release-kind tabs', () => {
     await screen.findByText('A Cinema Release');
     expect(screen.getByText('A Streaming Release')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /in cinemas/i }));
+    await user.click(screen.getByRole('button', { name: /in cinemas/i }));
     await waitFor(() => expect(screen.queryByText('A Streaming Release')).not.toBeInTheDocument());
     expect(screen.getByText('A Cinema Release')).toBeInTheDocument();
   });
@@ -297,7 +297,7 @@ describe('Calendar event details', () => {
     await openDetails('Corroborated event');
     expect(await screen.findByText(/Cinema date announced/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Cinema' })).toHaveAttribute('href', 'https://example.com/cinema');
-    expect(screen.getByText(/Checked 2026-08-02/)).toBeInTheDocument();
+    expect(screen.getByText(/Checked 2 Aug 2026/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Untrusted review source' })).not.toBeInTheDocument();
   });
   it('warns when a source review is stale', async () => {

@@ -9,9 +9,9 @@ import { fetchProvidersBatch } from '@/lib/providers';
 import type { Movie } from '@/types/movie';
 
 const state = vi.hoisted(() => ({ watchlist: [] as unknown[], watchLater: [], watched: [] as unknown[], opinions: {}, watchedKeys: new Set<string>(),
-  isLoading: false, isAuthenticated: true, addToWatchlist: vi.fn() }));
+  isLoading: false, isError: false, refetch: vi.fn(), isAuthenticated: true, addToWatchlist: vi.fn() }));
 vi.mock('@/contexts/watchlist-context', () => ({ useWatchlistContext: () => state }));
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isAuthenticated: state.isAuthenticated, isLoading: false }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isAuthenticated: state.isAuthenticated, isLoading: false, user: state.isAuthenticated ? { id: 1 } : null }) }));
 vi.mock('@/lib/tmdb', () => ({ discover: vi.fn(), getYouMayAlsoLike: vi.fn() }));
 vi.mock('@/lib/providers', async (original) => ({ ...await original<typeof import('@/lib/providers')>(), fetchProvidersBatch: vi.fn() }));
 
@@ -41,7 +41,7 @@ async function play(user: ReturnType<typeof userEvent.setup>): Promise<string[]>
 }
 
 beforeEach(() => {
-  Object.assign(state, { watchlist: [], watched: [], opinions: {}, watchedKeys: new Set(), isLoading: false, isAuthenticated: true });
+  Object.assign(state, { watchlist: [], watched: [], opinions: {}, watchedKeys: new Set(), isLoading: false, isError: false, isAuthenticated: true });
   vi.mocked(discover).mockReset();
   catalogue(20);
   vi.mocked(getYouMayAlsoLike).mockReset().mockResolvedValue([movie(100), movie(101, '2099-12-18')].map((item) => ({ ...item, score: 1, reasons: [] })));
@@ -56,7 +56,7 @@ describe('Duel discovery', () => {
     await user.click(screen.getByRole('button', { name: /Movies/ }));
     await play(user);
     expect(await screen.findByRole('heading', { name: 'Title 100' })).toBeInTheDocument();
-    expect(screen.getByText('Reported in India: ZEE5 (free)')).toBeInTheDocument();
+    expect(screen.getByText('In India on ZEE5 (free)')).toBeInTheDocument();
     expect(screen.getByText(/You kept choosing comedy/)).toBeInTheDocument();
     expect(screen.queryByText('Title 101')).not.toBeInTheDocument();
     expect(getYouMayAlsoLike).toHaveBeenCalledTimes(2);
@@ -131,5 +131,43 @@ describe('Duel result', () => {
     await play(user);
     expect(await screen.findByRole('link', { name: 'Sign in to save' })).toHaveAttribute('href', '/login');
     expect(screen.queryByRole('button', { name: 'Watchlist' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Duel choices', () => {
+  it('counts a double-click once, not as a vote on the next pair too', async () => {
+    const user = userEvent.setup(); openPage();
+    await user.click(screen.getByRole('button', { name: /Movies/ }));
+    await user.dblClick((await posters())[0]);
+    expect(await screen.findByText('2 of 5')).toBeInTheDocument();
+    expect(screen.queryByText('3 of 5')).not.toBeInTheDocument();
+  });
+
+  it('never leaves the last poster above a new title', async () => {
+    vi.mocked(discover).mockImplementation(async (_type, { lane, page }) => (lane === 'indian' && page === 1
+      ? Array.from({ length: 20 }, (_, i) => ({ ...movie(i + 1), posterPath: `/poster${i + 1}.jpg` })) : []));
+    const user = userEvent.setup(); openPage();
+    await user.click(screen.getByRole('button', { name: /Movies/ }));
+    const before = (await posters())[0].querySelector('img');
+    await user.click((await posters())[0]);
+    await screen.findByText('2 of 5');
+    expect((await posters())[0].querySelector('img')).not.toBe(before);
+  });
+
+  it('moves the keyboard to the answer', async () => {
+    const user = userEvent.setup(); openPage();
+    await user.click(screen.getByRole('button', { name: /Movies/ }));
+    await play(user);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Title 100' })).toHaveFocus());
+  });
+
+  it('drops titles already seen once a list that failed to load arrives', async () => {
+    Object.assign(state, { isError: true });
+    const page = openPage();
+    fireEvent.click(screen.getByRole('button', { name: /Movies/ }));
+    await posters();
+    Object.assign(state, { isError: false, watched: Array.from({ length: 18 }, (_, i) => ({ ...movie(i + 1), dbId: i, addedAt: 1 })) });
+    page.rerender();
+    await waitFor(async () => expect((await posters()).map((option) => option.querySelector('p')!.textContent).sort()).toEqual(['Title 19', 'Title 20']));
   });
 });

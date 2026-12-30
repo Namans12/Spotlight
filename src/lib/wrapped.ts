@@ -103,10 +103,15 @@ function bump(counts: Map<string, number>, label: string) {
 
 export function computeWrapped(input: WrappedInput): WrappedStats {
   const now = input.now ?? new Date();
-  const year = now.getFullYear();
-
   const waiting = [...input.watchlist, ...input.watchLater, ...(input.customLists ?? [])];
-  const savedThisYear = [...waiting, ...input.watched].filter((item) => inYear(item.addedAt, year));
+  const savedIn = (year: number) => [...waiting, ...input.watched].filter((item) => inYear(item.addedAt, year));
+
+  // On 1 January the new year is empty and last year's review has just become
+  // worth reading, so it stays up through January or until there is a new one.
+  const thisYear = now.getFullYear();
+  const enough = (year: number) => savedIn(year).length >= MIN_TITLES_FOR_WRAPPED;
+  const year = now.getMonth() === 0 && !enough(thisYear) && enough(thisYear - 1) ? thisYear - 1 : thisYear;
+  const savedThisYear = savedIn(year);
   const seen = input.watched.filter((item) => inYear(item.addedAt, year));
 
   const genres = new Map<string, number>();

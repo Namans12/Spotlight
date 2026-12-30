@@ -10,6 +10,8 @@ describe('isChunkLoadError', () => {
     'Loading chunk 42 failed',
     'Loading CSS chunk 7 failed',
     'Importing a module script failed.',
+    // Safari, given the app's own page for a script that no longer exists.
+    "'text/html' is not a valid JavaScript MIME type.",
     'Unable to preload CSS for /assets/Calendar-abc123.css',
   ])('recognises %j', (message) => {
     expect(isChunkLoadError(new Error(message))).toBe(true);

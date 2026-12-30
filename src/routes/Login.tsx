@@ -5,7 +5,7 @@ import { DEMO_GUEST_ENABLED } from '@/webmcp/demoGuest';
 import { Sparkles, Loader2 } from 'lucide-react';
 
 interface LocationState {
-  from?: { pathname: string };
+  from?: { pathname: string; search?: string };
 }
 
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
@@ -78,7 +78,8 @@ export default function Login() {
 
   // Covers signing in here and arriving already signed in, by any route.
   if (isAuthenticated) {
-    return <Navigate to={(location.state as LocationState)?.from?.pathname || '/list'} replace />;
+    const from = (location.state as LocationState)?.from;
+    return <Navigate to={from ? { pathname: from.pathname, search: from.search } : '/list'} replace />;
   }
 
   return (
@@ -89,8 +90,9 @@ export default function Login() {
 
       {!scriptReady && !error && <Loader2 size={20} className="animate-spin text-accent mb-4" />}
       {/* Google's button is a light-scheme frame. Inside a dark-scheme page the
-          browser paints a white box behind it, so this one element opts out. */}
-      <div ref={buttonRef} className="scheme-light" />
+          browser paints a white box behind it, so this one element opts out. One row high, because Google briefly stacks two copies of
+          the button while it swaps its placeholder for the real one. */}
+      <div ref={buttonRef} className="scheme-light h-10 overflow-x-visible overflow-y-clip" />
 
       {/* Hidden unless this build is the demo deployment — the server refuses
           guest sign-in without DEMO_GUEST=1, so showing the button elsewhere

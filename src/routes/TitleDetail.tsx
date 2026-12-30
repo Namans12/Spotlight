@@ -3,6 +3,10 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchTitleDetail, titleDetailToMovie } from '@/lib/tmdbDetail';
 import { useAuth } from '@/hooks/useAuth';
+import { useGenres } from '@/hooks/useProviders';
+import { useSignInState } from '@/hooks/useSignInState';
+import { LoadError } from '@/components/system/LoadError';
+import { genreNames } from '@/lib/genres';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { ActionButton } from '@/components/watchlist/ActionButton';
 import { WatchedToggle } from '@/components/watchlist/WatchedToggle';
@@ -13,6 +17,7 @@ import { hasAnyRelations, hasChain } from '@/lib/relations';
 import { titleDetailMeta } from '../../shared/seo';
 import { useDocumentMeta, siteUrl } from '@/hooks/useDocumentMeta';
 import { getYouMayAlsoLike, getCredits, type MediaType } from '@/lib/tmdb';
+import { listOffers } from '@/lib/pickScore';
 import { withoutWatched } from '@/lib/watched';
 import { buildTaste, rerankByTaste } from '@/lib/taste';
 import { RatingBadges } from '@/components/release/RatingBadges';
@@ -41,6 +46,9 @@ import {
   Layers,
 } from 'lucide-react';
 
+/** Rated titles whose genres are looked up; each is a TMDB call on the server. */
+const TASTE_TITLES = 40;
+
 export default function TitleDetail() {
   const { type, id } = useParams();
   const navigate = useNavigate();
@@ -54,6 +62,7 @@ export default function TitleDetail() {
   const mediaType = type === 'tv' ? 'tv' : 'movie';
   const tmdbId = Number(id);
   const { isAuthenticated } = useAuth();
+  const signInState = useSignInState();
   const wl = useWatchlistContext();
   // Visible by default — every other surface (Home, Browse, Search) shows its
   // recommendation rows without an extra click, so hiding this one behind a
@@ -68,7 +77,7 @@ export default function TitleDetail() {
   const showConnections = hasAnyRelations(relations);
   const isChain = hasChain(relations);
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ['tmdb', 'detail', mediaType, tmdbId],
     queryFn: () => fetchTitleDetail(mediaType, tmdbId),
     enabled: Number.isFinite(tmdbId),
@@ -91,9 +100,16 @@ export default function TitleDetail() {
   // would make that cache per-user. Taste only nudges — the server ranked
   // these on real evidence about these specific titles (shared director, cast,
   // franchise), and a broad preference must not be able to overrule that.
-  const taste = buildTaste(wl.watched, wl.opinions);
+  // Saved titles carry no genres and suggestions only genre ids, so both are
+  // named first. Without that, taste came down to language and decade.
+  const rated = wl.watched
+    .filter((item) => wl.opinionFor(item.mediaType, item.id) !== null)
+    .slice(0, TASTE_TITLES);
+  const genresFor = useGenres(rated);
+  const taste = buildTaste(rated.map((item) => ({ ...item, genres: genresFor(item.mediaType, item.id) })), wl.opinions);
   const recommendations = rerankByTaste(
-    withoutWatched(recommendationsQuery.data ?? [], wl.watchedKeys),
+    withoutWatched(recommendationsQuery.data ?? [], wl.watchedKeys)
+      .map((item) => ({ ...item, genres: genreNames(item.mediaType, item.genreIds) })),
     taste,
   );
   const ratingQuery = useRating(mediaType, tmdbId);
@@ -137,7 +153,7 @@ export default function TitleDetail() {
     );
   }
 
-  if (error || !data) {
+  if (!data) {
     return (
       <div className="space-y-4">
         <button
@@ -147,7 +163,7 @@ export default function TitleDetail() {
         >
           <ArrowLeft size={16} className="shrink-0" /> Back
         </button>
-        <p className="text-sm text-muted-foreground">Could not load this title.</p>
+        <LoadError message="Could not load this title." onRetry={refetch} retrying={isFetching} />
       </div>
     );
   }
@@ -298,7 +314,7 @@ export default function TitleDetail() {
         <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">Where to watch in India</p>
         <p className="text-sm text-accent font-medium">{data.availability === undefined
           ? data.providers.length ? data.providers.join(' · ') : 'Availability unknown'
-          : data.availability.length ? [...new Set(data.availability.map(offer => `${offer.provider}${offer.type === 'rent' ? ' · Rent' : offer.type === 'buy' ? ' · Buy' : ''}`))].join(' · ') : 'Availability unknown'}</p>
+          : data.availability.length ? listOffers(data.availability) : 'Availability unknown'}</p>
         <p className="mt-1 text-xs text-muted-foreground">Watch options by JustWatch.{data.watchUrl && <> <a href={data.watchUrl} target="_blank" rel="noopener noreferrer" className="underline">Check watch options</a></>}</p>
       </div>
 
@@ -341,7 +357,7 @@ export default function TitleDetail() {
             )}
           </>
         ) : (
-          <Link to="/login" className="text-xs text-muted-foreground hover:text-foreground underline">
+          <Link to="/login" state={signInState} className="text-xs text-muted-foreground hover:text-foreground underline">
             Sign in to add this to your watchlist
           </Link>
         )}
@@ -392,8 +408,10 @@ export default function TitleDetail() {
       )}
 
       {/* Series only, and only for someone signed in: progress is a personal
-          fact with nowhere to live otherwise. */}
-      {data.mediaType === 'tv' && isAuthenticated && (
+          fact with nowhere to live otherwise. Not before their list has
+          loaded either: "Start" shown to someone on season 4 is one tap away
+          from saving episode 1 over their place. */}
+      {data.mediaType === 'tv' && isAuthenticated && !wl.isLoading && !wl.isError && (
         <SeasonProgress
           seasons={data.seasons}
           progress={wl.progressFor(tmdbId)}

@@ -37,6 +37,7 @@ export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemov
       <form onSubmit={handleCreate} className="flex items-center gap-2">
         <input
           type="text"
+          aria-label="List name"
           value={newName}
           onChange={e => setNewName(e.target.value)}
           placeholder="e.g. Horror Marathon, K-Drama Binge..."
@@ -51,7 +52,7 @@ export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemov
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
           <Sparkles size={40} strokeWidth={1.5} className="mb-3 opacity-30 shrink-0" />
           <p className="text-sm font-medium">Create your first list</p>
-          <p className="text-xs mt-1 opacity-60">Organize titles into themed collections</p>
+          <p className="text-xs mt-1">Organize titles into themed collections</p>
         </div>
       )}
 
@@ -122,7 +123,7 @@ export function CustomListsPanel({ lists, listItems, onCreate, onDelete, onRemov
                     onDelete(deleting.id);
                     setDeleting(null);
                   }}
-                  className="rounded-lg bg-danger/10 px-4 py-2 text-xs font-semibold text-danger hover:bg-danger/20"
+                  className="rounded-lg bg-danger/10 px-4 py-2 text-xs font-semibold text-danger hover:bg-danger/15"
                 >
                   Delete list
                 </button>

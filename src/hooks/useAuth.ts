@@ -21,6 +21,10 @@ export function useAuth() {
 
   const sessionQuery = useQuery(sessionQueryOptions(queryClient));
 
+  /** An answer that arrives after signing out must not sign the account back in on screen. */
+  const stillSignedInAs = (id: number) =>
+    queryClient.getQueryData<SessionResponse>(SESSION_KEY)?.user?.id === id;
+
   /** Turns watchlist-drop email on or off for the signed-in account.
    * Optimistic: a switch that waits for a round trip before moving reads as
    * broken, and the only failure mode is that it flips back with a message. */
@@ -39,10 +43,11 @@ export function useAuth() {
       return { previous };
     },
     onError: (err, _enabled, context) => {
-      if (context?.previous) queryClient.setQueryData(SESSION_KEY, context.previous);
+      if (context?.previous?.user && stillSignedInAs(context.previous.user.id)) queryClient.setQueryData(SESSION_KEY, context.previous);
       toast.error('Could not save that setting', { description: err.message });
     },
     onSuccess: (data) => {
+      if (!stillSignedInAs(data.user.id)) return;
       queryClient.setQueryData<SessionResponse>(SESSION_KEY, {
         authenticated: true,
         user: data.user,

@@ -6,6 +6,8 @@ import { SpotlightLogo } from '@/components/brand/SpotlightLogo';
 import { useWatchlistContext } from '@/contexts/watchlist-context';
 import { useAuth } from '@/hooks/useAuth';
 import { isStringArray, useStoredState } from '@/hooks/useStoredState';
+import { useReturnFocus } from '@/hooks/useReturnFocus';
+import { useSignInState } from '@/hooks/useSignInState';
 import { useSidebar } from './sidebar-context';
 import { cn } from '@/lib/utils';
 import {
@@ -169,6 +171,7 @@ function SidebarBody({ expanded, onNavigate }: { expanded: boolean; onNavigate?:
   const groups = useNavGroups();
   const { isAuthenticated } = useAuth();
   const { toggle } = useSidebar();
+  const signInState = useSignInState();
   const [closedGroups, setClosedGroups] = useStoredState<string[]>('spotlight:closed-nav-groups', [], isStringArray);
   const toggleGroup = (heading: string) =>
     setClosedGroups(closedGroups.includes(heading) ? closedGroups.filter((name) => name !== heading) : [...closedGroups, heading]);
@@ -230,6 +233,7 @@ function SidebarBody({ expanded, onNavigate }: { expanded: boolean; onNavigate?:
       {!isAuthenticated && <div className="shrink-0 px-4 py-4">
           <NavLink
             to="/login"
+            state={signInState}
             onClick={onNavigate}
             className="flex h-rail-item w-full items-center gap-3 overflow-hidden rounded-lg bg-accent pr-3 text-sm font-semibold text-accent-foreground transition-all hover:brightness-110"
           >
@@ -249,6 +253,7 @@ function SidebarBody({ expanded, onNavigate }: { expanded: boolean; onNavigate?:
 
 export function Sidebar() {
   const { expanded, isMobile, mobileOpen, setMobileOpen } = useSidebar();
+  const returnFocus = useReturnFocus();
   const asideRef = useRef<HTMLElement>(null);
 
   // Scrolling over the sidebar must never move the page. The list contains its
@@ -272,6 +277,7 @@ export function Sidebar() {
         <SheetPrimitive.Portal>
           <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
           <SheetPrimitive.Content
+            {...returnFocus}
             aria-label="Navigation"
             className="fixed inset-y-0 left-0 z-50 w-sidebar bg-card border-r border-border shadow-xl data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left data-[state=closed]:duration-[195ms] data-[state=open]:duration-[225ms]"
           >

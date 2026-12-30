@@ -84,6 +84,7 @@ export function WatchlistView({ items, onReorder, onMarkWatched, onRemove, onAdd
         key={item.dbId}
         item={item}
         index={idx}
+        reorderable={!filtering}
         seasons={seasonsFor(item.mediaType, item.id)}
         providers={showWatchNow ? [] : providersFor(item.mediaType, item.id)}
         offers={showWatchNow ? availabilityFor(item.mediaType, item.id) ?? null : undefined}
