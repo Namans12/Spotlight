@@ -394,10 +394,11 @@ export async function tmdbCredits(mediaType: "movie" | "tv", id: number): Promis
       profilePath: c.profile_path ?? null,
       character: nonEmptyString(c.character),
     })),
-    // TV credits expose creators as "Director" rarely; fall back to any
-    // directing-department crew so show pages aren't left empty.
+    // By job, never by department: "Directing" also holds assistant directors
+    // and script supervisors, often listed first. A show with no credited
+    // director gets none rather than a wrong name.
     directors: (data.crew ?? [])
-      .filter((c: TmdbRow) => c.job === "Director" || c.department === "Directing")
+      .filter((c: TmdbRow) => c.job === "Director")
       .slice(0, 3)
       .map((c: TmdbRow) => ({ id: c.id, name: c.name, profilePath: c.profile_path ?? null })),
   };
