@@ -12,6 +12,7 @@ import {
   tmdbWatchProvidersBatch,
   providerCacheKey,
   tmdbCollectionParts,
+  tmdbCredits,
   tmdbPerson,
   tmdbDetail,
   tmdbDiscover,
@@ -682,5 +683,28 @@ describe('scores from a handful of votes', () => {
     expect((await tmdbDetail('movie', 1))!.rating).toBeNull();
     vi.mocked(fetch).mockResolvedValue(jsonResponse(200, many));
     expect((await tmdbDetail('movie', 2))!.rating).toBe(7.4);
+  });
+});
+
+describe('tmdbCredits directors', () => {
+  const crew = (id: number, name: string, job: string) => ({ id, name, job, department: 'Directing' });
+  const directors = async (type: 'movie' | 'tv', rows: unknown[]) => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { cast: [], crew: rows }));
+    return (await tmdbCredits(type, 1)).directors.map((d) => d.name);
+  };
+
+  it('names the director, not other directing crew listed first', async () => {
+    const rows = [
+      crew(1, 'Assistant', 'First Assistant Director'),
+      crew(2, 'Script', 'Script Supervisor'),
+      crew(3, 'Second Unit', 'Second Unit Director'),
+      crew(4, 'Lana', 'Director'),
+      crew(5, 'Lilly', 'Director'),
+    ];
+    expect(await directors('movie', rows)).toEqual(['Lana', 'Lilly']);
+  });
+
+  it('names nobody when a show has no credited director', async () => {
+    expect(await directors('tv', [crew(1, 'Assistant', 'First Assistant Director')])).toEqual([]);
   });
 });
